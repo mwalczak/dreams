@@ -1,5 +1,10 @@
+use std::sync::Arc;
+
 use anyhow::{Context, Result};
-use dreams_api::{AppState, config::Config};
+
+use dreams_api::{
+    AppState, MIGRATOR, auth::AllowedEmails, config::Config, google::GoogleAuth, ratelimit::RateLimiter, sealed::Sealer,
+};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
@@ -13,9 +18,27 @@ async fn main() -> Result<()> {
         .connect(&config.database_url)
         .await
         .context("connecting to the database")?;
+    MIGRATOR.run(&db).await?;
+    let state = AppState {
+        db,
+        public_url: config.public_url,
+        allowed: AllowedEmails::new(&config.allowed_emails),
+        rate_limiter: Arc::new(RateLimiter::new(config.rate_limit_per_minute)),
+        google: config.google_client_id.map(GoogleAuth::new).transpose()?.map(Arc::new),
+        sealer: match &config.key_secret {
+            Some(secret) => Sealer::from_hex(secret)?,
+            None => {
+                tracing::warn!("KEY_SECRET is not set; agent keys can be shown only until the next restart");
+                Sealer::new(rand::random())
+            }
+        },
+    };
+    if state.google.is_none() || state.allowed.is_empty() {
+        tracing::warn!("GOOGLE_CLIENT_ID or ALLOWED_EMAILS is not set; nobody can sign in");
+    }
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await?;
     tracing::info!(port = config.port, "listening");
-    axum::serve(listener, dreams_api::app(AppState { db })).with_graceful_shutdown(shutdown()).await?;
+    axum::serve(listener, dreams_api::app(state)).with_graceful_shutdown(shutdown()).await?;
     Ok(())
 }
 

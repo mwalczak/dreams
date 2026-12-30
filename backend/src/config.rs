@@ -1,9 +1,17 @@
 use anyhow::{Context, Result};
 
-#[derive(Clone)]
 pub struct Config {
     pub database_url: String,
     pub port: u16,
+    pub public_url: Option<String>,
+    /// OAuth client ID (Web application) for sign-in with Google; without it, nobody can sign in.
+    pub google_client_id: Option<String>,
+    /// Addresses of Google accounts that may sign in, separated by commas; without them, nobody can.
+    pub allowed_emails: String,
+    /// 64 hex characters for encrypting agent keys. Without it a random one is used, and a key can't be shown after a
+    /// restart.
+    pub key_secret: Option<String>,
+    pub rate_limit_per_minute: u32,
 }
 
 impl Config {
@@ -11,6 +19,15 @@ impl Config {
         Ok(Self {
             database_url: var("DATABASE_URL").context("DATABASE_URL is not set")?,
             port: var("PORT").map(|p| p.parse()).transpose().context("PORT")?.unwrap_or(8080),
+            public_url: var("PUBLIC_URL").map(|u| u.trim_end_matches('/').to_owned()),
+            google_client_id: var("GOOGLE_CLIENT_ID"),
+            allowed_emails: var("ALLOWED_EMAILS").unwrap_or_default(),
+            key_secret: var("KEY_SECRET"),
+            rate_limit_per_minute: var("RATE_LIMIT_PER_MINUTE")
+                .map(|v| v.parse())
+                .transpose()
+                .context("RATE_LIMIT_PER_MINUTE")?
+                .unwrap_or(300),
         })
     }
 }
