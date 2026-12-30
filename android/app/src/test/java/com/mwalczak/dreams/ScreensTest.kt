@@ -1,0 +1,201 @@
+package com.mwalczak.dreams
+
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.core.view.drawToBitmap
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+private const val PHONE = "pl-w400dp-h860dp-xhdpi"
+
+/** Goes through the app as its user does, and leaves pictures in build/screenshots. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = PHONE)
+class ScreensTest {
+    @get:Rule
+    val screen = createAndroidComposeRule<MainActivity>()
+    private val store get() = (screen.activity.application as DreamsApp).store
+
+    private fun await(text: String) = screen.waitUntil(10_000) { screen.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun tab(name: String) = screen.onAllNodes(hasText(name) and hasClickAction()).onLast().performClick()
+    private fun touch(text: String) = screen.onNode(hasText(text) and hasClickAction()).performClick()
+
+    private fun picture(name: String, sheet: String? = null) {
+        screen.waitForIdle()
+        val shot = if (sheet == null) screen.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+        // A sheet is a window of its own.
+        else (screen.onNode(isRoot() and hasAnyDescendant(hasText(sheet))).fetchSemanticsNode().root as ViewRootForTest).view.rootView.drawToBitmap()
+        File("build/screenshots/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun tour(suffix: String) {
+        await("Biblioteka pod jeziorem")
+        picture("1-dzis$suffix")
+        tab("Dziennik")
+        await("Szukaj we wpisach")
+        picture("2-dziennik$suffix")
+        touch("Kalendarz")
+        picture("3-kalendarz$suffix")
+        tab("Atlas")
+        await("To, co powraca")
+        picture("4-atlas$suffix")
+        tab("Ja")
+        await("Portret duszy")
+        picture("5-ja$suffix")
+    }
+
+    @Test
+    fun `the four tabs`() = tour("")
+
+    @Test
+    @Config(qualifiers = "pl-w400dp-h860dp-night-xhdpi")
+    fun `the four tabs at night`() = tour("-noc")
+
+    @Test
+    @Config(qualifiers = "pl-w340dp-h700dp-xhdpi", fontScale = 1.6f)
+    fun `the four tabs in large letters on a small phone`() = tour("-duze")
+
+    @Test
+    fun `a dream needs only its text`() {
+        await("Zapisz sen")
+        touch("Zapisz sen")
+        await("Co Ci się śniło?")
+        screen.onNodeWithText("Zapisz").assertIsNotEnabled()
+        screen.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Lecę nisko nad polem rzepaku i słyszę własny oddech.")
+        screen.onNodeWithText("Zapisz").assertIsEnabled()
+        picture("6-nowy-sen")
+        touch("Zapisz")
+        await("Oryginalny zapis")
+        screen.onNodeWithText("Lecę nisko nad polem rzepaku i słyszę własny oddech.").assertIsDisplayed()
+        screen.onNodeWithText("Sen bez tytułu").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the next dream can follow at once, and a night without one is an entry`() {
+        await("Zapisz sen")
+        val before = store.journal.value!!.dreams.size
+        touch("Zapisz sen")
+        await("Co Ci się śniło?")
+        screen.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Pierwszy")
+        touch("Zapisz i dodaj następny sen")
+        await("Następny sen")
+        screen.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Drugi")
+        touch("Zapisz")
+        await("Oryginalny zapis")
+        screen.onNodeWithContentDescription("Wróć").performClick()
+        await("Nie pamiętam snu")
+        touch("Nie pamiętam snu")
+        await("To też jest wpis")
+        touch("Zapisz")
+        await("Tej nocy sen się nie zachował.")
+        assertEquals(before + 3, store.journal.value!!.dreams.size)
+    }
+
+    @Test
+    fun `details of a dream`() {
+        await("Biblioteka pod jeziorem")
+        touch("Zapisz sen")
+        await("Dodaj szczegóły")
+        touch("Dodaj szczegóły (można później)")
+        screen.onNodeWithText("Symbole, postacie i miejsca").performScrollTo()
+        picture("7-szczegoly-formularza")
+        screen.onNodeWithContentDescription("Zamknij").performClick()
+        await("Biblioteka pod jeziorem")
+        screen.onNodeWithText("Biblioteka pod jeziorem").performScrollTo().performClick()
+        await("Oryginalny zapis")
+        picture("8-sen")
+        screen.onNodeWithText("Osobiste skojarzenia").performScrollTo()
+        picture("9-sen-dalej")
+        screen.onNodeWithText("wspólne: woda").performScrollTo()
+        picture("10-sen-powiazania")
+        screen.onNodeWithText("woda").performScrollTo().performClick()
+        await("Znaczenie dla mnie")
+        picture("11-symbol")
+    }
+
+    @Test
+    fun `a dream half written is not lost by mistake`() {
+        await("Zapisz sen")
+        touch("Zapisz sen")
+        await("Co Ci się śniło?")
+        screen.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Szkic")
+        screen.onNodeWithContentDescription("Zamknij").performClick()
+        await("Odrzucić niezapisane zmiany?")
+        touch("Pisz dalej")
+        screen.onNodeWithText("Szkic").assertIsDisplayed()
+        screen.activityRule.scenario.recreate()
+        await("Szkic")
+    }
+
+    @Test
+    fun `mood and reflection of the day`() {
+        await("Zapisz samopoczucie")
+        screen.onNodeWithText("Zapisz samopoczucie").performScrollTo().performClick()
+        await("Spokojnie")
+        touch("Spokojnie")
+        touch("ulga")
+        picture("12-samopoczucie", "Emocje")
+        screen.onNodeWithText("Zapisz").performScrollTo().performClick()
+        await("Zapisz ponownie")
+        screen.onNodeWithText("Napisz refleksję").performScrollTo().performClick()
+        await("Pisz swobodnie")
+        screen.onAllNodes(hasSetTextAction()).onLast().performTextInput("Dziś spokojniej.")
+        screen.onNodeWithText("Zapisz").performClick()
+        await("Dziś spokojniej.")
+    }
+
+    @Test
+    fun `searching and filtering`() {
+        await("Zapisz sen")
+        tab("Dziennik")
+        await("Szukaj we wpisach")
+        screen.onNode(hasSetTextAction()).performTextInput("siostra")
+        await("Most bez poręczy")
+        screen.onNodeWithText("Biblioteka pod jeziorem").assertDoesNotExist()
+        screen.onNodeWithContentDescription("Wyczyść").performClick()
+        screen.onNodeWithContentDescription("Filtry").performClick()
+        await("Rodzaj wpisu")
+        touch("Nie pamiętam")
+        picture("13-filtry", "Rodzaj wpisu")
+        screen.onNodeWithText("Pokaż wpisy").performScrollTo().performClick()
+        await("Nie pamiętam snu")
+        screen.onNodeWithText("Biblioteka pod jeziorem").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the prompt for an agent has no key yet`() {
+        await("Zapisz sen")
+        tab("Ja")
+        screen.onNodeWithText("Ustawienia").performScrollTo().performClick()
+        await("Synchronizacja")
+        picture("14-ustawienia")
+        screen.onNodeWithText("Zobacz prompt i klucz").performScrollTo().performClick()
+        await("<TWÓJ_KLUCZ>")
+        screen.onNodeWithText("Kopiuj prompt z kluczem").assertIsNotEnabled()
+        picture("15-agent")
+    }
+}
