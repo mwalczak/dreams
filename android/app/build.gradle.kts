@@ -16,15 +16,18 @@ android {
         applicationId = "com.mwalczak.dreams"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1-prototyp"
+        versionCode = 2
+        versionName = "0.2"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Another server for trying things out: ./gradlew installDebug -PapiUrl=http://10.0.2.2:8080
+        buildConfigField("String", "API_URL", "\"${providers.gradleProperty("apiUrl").getOrElse("https://dreams-api.walczaki.com")}\"")
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
@@ -67,6 +70,12 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
+    implementation(libs.sqlite)
+    implementation(libs.sqlcipher)
+    implementation(libs.okhttp)
+    implementation(libs.credentials)
+    implementation(libs.credentials.play)
+    implementation(libs.googleid)
 
     debugImplementation(libs.compose.test.manifest)
     testImplementation(libs.junit)
@@ -74,4 +83,9 @@ dependencies {
     testImplementation(libs.test.core)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.test.junit4)
+    testImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.test.core)
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.junit)
 }

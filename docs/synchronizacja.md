@@ -1,12 +1,15 @@
-# Synchronizacja (projekt)
+# Synchronizacja
 
-Nic z tego dokumentu nie jest jeszcze wdrożone. W kodzie gotowe są tylko pola, których synchronizacja potrzebuje.
+Kod jest gotowy po obu stronach (`data/Sync.kt`, `routes/sync.rs`) i sprawdzony na zmyślonych danych. Serwera produkcyjnego i
+kopii zapasowych jeszcze nie ma.
 
 ## Zasady
 
 - Telefon jest zawsze użyteczny bez serwera. Serwer to druga kopia, a nie warunek zapisu.
 - Żaden tekst nie ginie przy konflikcie.
 - Każdy rekord należy do jednej osoby i serwer sprawdza to przy każdym zapytaniu.
+- Bez zalogowania serwer nie wydaje niczego z dziennika. Publiczne są tylko stan serwera, identyfikator klienta Google, samo
+  logowanie i instrukcja dla agenta.
 
 ## Co ma każdy rekord (`Stamp`)
 
@@ -25,18 +28,30 @@ Nic z tego dokumentu nie jest jeszcze wdrożone. W kodzie gotowe są tylko pola,
 2. **Pobranie:** `GET /v1/sync?since=<numer>` zwraca wszystko, co zmieniło się później, także usunięcia.
 3. Telefon zdejmuje `pending` tylko wtedy, gdy rekord nie zmienił się w trakcie wysyłania.
 
-O kolejności decyduje licznik serwera, nigdy zegar telefonu.
+O kolejności decyduje licznik serwera, nigdy zegar telefonu. Wymiana rusza 3 s po zmianie, przy otwarciu aplikacji, po
+powrocie sieci i na żądanie w Ustawieniach. Treść usuniętego rekordu znika z serwera, a po wymianie cały rekord z telefonu.
 
 ### Konflikty
 
-Notatki są tylko dopisywane, więc nie mają konfliktów. Oryginału serwer nie pozwala zmienić. Zostają pola takie jak tytuł, data
-czy natężenie emocji: gdy zmieniły się w dwóch miejscach, serwer odrzuca późniejszą zmianę i zwraca swoją wersję, a aplikacja
-pokazuje obie i pyta, którą zostawić. Usunięcie przegrywa z równoczesną zmianą treści.
+| Zmiana w dwóch miejscach | Co się dzieje |
+|---|---|
+| Sen | Zostają obie wersje, a użytkowniczka wybiera. Do tego czasu sen nie jest wysyłany |
+| Oryginał snu wpisany w dwóch miejscach | Zostaje ten z serwera, drugi staje się wersją poprawioną obok |
+| Usunięcie i zmiana | Wygrywa zmiana. Notatki i emocje usunięte razem ze snem nie wracają |
+| Inny rekord (natężenie emocji, propozycja) | Zostaje wersja serwera |
+
+Znane ograniczenie: ten sam symbol dodany osobno na dwóch telefonach przed wymianą będzie w atlasie dwa razy.
+
+### Jeden telefon, jedno konto
+
+Dziennik należy do pierwszego konta, które się zalogowało. Inne konto dostaje odmowę, żeby dwa dzienniki się nie zmieszały.
+Po wylogowaniu dziennik zostaje na telefonie, zaszyfrowany.
 
 ## Logowanie
 
 Jak w garden: aplikacja dostaje od Google token ID i wymienia go na sesję (`POST /v1/auth/google`). Serwer trzyma tylko
-skrót tokenu sesji. Różnica: wpuszczane są wyłącznie adresy z listy `ALLOWED_EMAILS`, bo to prywatna aplikacja.
+skrót tokenu sesji. Różnica: wpuszczane są wyłącznie adresy z listy `ALLOWED_EMAILS`, bo to prywatna aplikacja. Lista jest sprawdzana przy każdym
+zapytaniu, więc usunięcie z niej kończy też trwające sesje i dostęp agenta.
 
 ## Klucz i instrukcja dla agenta
 
@@ -46,7 +61,8 @@ promptem (`data/AgentPrompt.kt`).
 - `GET /v1/me/agent-key` pokazuje klucz, `POST /v1/me/agent-key` go resetuje; oba tylko z sesją aplikacji, nigdy z samym kluczem.
 - W bazie są tylko skrót klucza i kopia zaszyfrowana sekretem serwera `KEY_SECRET`.
 - Instrukcja dla agenta: `/skills/dreams/SKILL.md`.
-- Agent nie zmienia oryginałów. Emocje, symbole i daty od niego są zapisywane jako propozycje do zatwierdzenia.
+- Agent może tylko czytać dziennik (`GET /v1/journal`) i dodawać propozycje (`POST /v1/proposals`): wersję poprawioną,
+  interpretację, emocję, symbol. Propozycja nie liczy się w atlasie ani wyszukiwaniu, dopóki nie zostanie przyjęta.
 - Klucz nie powstaje sam. Tworzy go użytkowniczka, po informacji, że agent prześle czytane sny do dostawcy swojego modelu.
 
 ## Kopie zapasowe
@@ -54,13 +70,7 @@ promptem (`data/AgentPrompt.kt`).
 Jak w garden: co noc restic na drugi dysk serwera i, zaszyfrowane, do Cloudflare R2. Wdrożenie uznajemy za gotowe dopiero po
 udanej próbie odtworzenia.
 
-## Do decyzji
+## Kto może przeczytać sny
 
-**Czy serwer ma móc czytać sny?** Są dwie drogi:
-
-- *Szyfrowanie po stronie serwera* (TLS, szyfrowany dysk i kopie). Prostsze, telefon można wymienić samym logowaniem, a klucz
-  agenta działa. Administrator serwera może jednak technicznie odczytać treść.
-- *Szyfrowanie od końca do końca.* Serwer widzi tylko zaszyfrowane bloki, ale zgubiony klucz odzyskiwania oznacza utratę
-  danych, a agent nie może pracować przez API.
-
-Agent przez API wymaga pierwszej drogi.
+Decyzja z 30.12.2026: szyfrowanie po stronie serwera, nie od końca do końca. Telefon można wymienić samym logowaniem, a agent
+działa przez API. Osoba z dostępem do serwera może technicznie odczytać treść.

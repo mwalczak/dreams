@@ -83,6 +83,12 @@ fun TodayScreen(journal: Journal, store: JournalStore, onAdd: (EntryKind) -> Uni
                 }
             }
         }
+        val toDecide = journal.toDecide
+        if (toDecide.isNotEmpty()) {
+            Text("Do przejrzenia", Modifier.padding(start = EDGE, end = EDGE, top = APART).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            toDecide.take(3).forEach { DreamRow(it, journal, today, { onOpen(it.id) }, if (it.id in journal.conflicts) "dwie wersje do wyboru" else proposals(journal.proposals.byDream.getValue(it.id)) + " od agenta") }
+            if (toDecide.size > 3) Quiet("I jeszcze ${dreams(toDecide.size - 3)}.", Modifier.padding(horizontal = EDGE))
+        }
         val latest = journal.latestDream
         Text("Ostatni sen", Modifier.padding(start = EDGE, end = EDGE, top = APART).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         if (latest == null) Quiet("Tu pojawi się Twój ostatni zapisany sen.", Modifier.padding(horizontal = EDGE, vertical = BESIDE))

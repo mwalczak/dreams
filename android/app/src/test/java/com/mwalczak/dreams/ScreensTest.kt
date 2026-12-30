@@ -22,7 +22,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.core.view.drawToBitmap
+import com.mwalczak.dreams.data.Element
+import com.mwalczak.dreams.data.ElementKind
+import com.mwalczak.dreams.data.Everything
+import com.mwalczak.dreams.data.Note
+import com.mwalczak.dreams.data.NoteKind
+import com.mwalczak.dreams.data.Occurrence
+import com.mwalczak.dreams.data.Origin
+import com.mwalczak.dreams.data.Stamp
+import com.mwalczak.dreams.data.newId
 import java.io.File
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -34,11 +44,11 @@ private const val PHONE = "pl-w400dp-h860dp-xhdpi"
 
 /** Goes through the app as its user does, and leaves pictures in build/screenshots. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = PHONE)
+@Config(sdk = [36], qualifiers = PHONE, application = TestDreamsApp::class)
 class ScreensTest {
     @get:Rule
     val screen = createAndroidComposeRule<MainActivity>()
-    private val store get() = (screen.activity.application as DreamsApp).store
+    private val store get() = ((screen.activity.application as DreamsApp).opened.value as Opened.Ready).store
 
     private fun await(text: String) = screen.waitUntil(10_000) { screen.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun tab(name: String) = screen.onAllNodes(hasText(name) and hasClickAction()).onLast().performClick()
@@ -187,15 +197,53 @@ class ScreensTest {
     }
 
     @Test
-    fun `the prompt for an agent has no key yet`() {
+    fun `the prompt for an agent has no key before signing in`() {
         await("Zapisz sen")
         tab("Ja")
         screen.onNodeWithText("Ustawienia").performScrollTo().performClick()
-        await("Synchronizacja")
+        await("Konto i synchronizacja")
         picture("14-ustawienia")
         screen.onNodeWithText("Zobacz prompt i klucz").performScrollTo().performClick()
         await("<TWÓJ_KLUCZ>")
-        screen.onNodeWithText("Kopiuj prompt z kluczem").assertIsNotEnabled()
+        screen.onNodeWithText("Kopiuj prompt z kluczem").assertDoesNotExist()
+        screen.onNodeWithText("Rozumiem, utwórz klucz").assertDoesNotExist()
         picture("15-agent")
+    }
+
+    @Test
+    fun `an agent's proposal joins the dream only when accepted`() {
+        await("Biblioteka pod jeziorem")
+        val dream = store.journal.value!!.dreams.first { it.title == "Biblioteka pod jeziorem" }
+        val element = Element(newId(), ElementKind.Symbol, "zegar", Stamp(Instant.now()))
+        TestDreamsApp.insert(screen.activity, Everything(
+            dreams = emptyList(), elements = listOf(element),
+            notes = listOf(Note(newId(), NoteKind.Interpretation, dream.id, origin = Origin.Agent, day = dream.day, text = "Może chodzi o ciszę.", proposed = true, stamp = Stamp(Instant.now()))),
+            occurrences = listOf(Occurrence(newId(), dream.id, element.id, Stamp(Instant.now()), proposed = true)),
+        ))
+        await("2 propozycje od agenta")
+        screen.onNodeWithText("Do przejrzenia").performScrollTo()
+        picture("16-do-przejrzenia")
+        screen.onNodeWithText("2 propozycje od agenta").performScrollTo().performClick()
+        await("Propozycje agenta AI")
+        picture("17-propozycje")
+        screen.onNodeWithContentDescription("Przyjmij: Interpretacja, Może chodzi o ciszę.").performScrollTo().performClick()
+        screen.waitUntil(10_000) { store.journal.value!!.notesOf(dream.id, NoteKind.Interpretation).any { it.origin == Origin.Agent } }
+        screen.onNodeWithContentDescription("Odrzuć: Symbol, zegar").performScrollTo().performClick()
+        screen.waitUntil(10_000) { store.journal.value!!.toDecide.isEmpty() }
+        assertEquals(0, store.journal.value!!.elements.count { it.name == "zegar" })
+    }
+
+    @Test
+    fun `two versions of a dream wait for a choice`() {
+        await("Biblioteka pod jeziorem")
+        val dream = store.journal.value!!.dreams.first { it.title == "Biblioteka pod jeziorem" }
+        TestDreamsApp.conflict(screen.activity, dream.copy(title = "Czytelnia pod wodą", stamp = dream.stamp.copy(revision = 9)))
+        await("dwie wersje do wyboru")
+        screen.onNodeWithText("dwie wersje do wyboru").performScrollTo().performClick()
+        await("Dwie wersje tego wpisu")
+        picture("18-dwie-wersje")
+        screen.onNodeWithText("Wybierz tę").performScrollTo().performClick()
+        screen.waitUntil(10_000) { store.journal.value!!.dream(dream.id)?.title == "Czytelnia pod wodą" }
+        assertEquals(0, store.journal.value!!.conflicts.size)
     }
 }

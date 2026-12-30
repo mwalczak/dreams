@@ -4,8 +4,6 @@ import androidx.annotation.Keep
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,12 +19,9 @@ import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.WaterDrop
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -35,9 +30,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mwalczak.dreams.BuildConfig
 import com.mwalczak.dreams.data.Look
 import com.mwalczak.dreams.data.Settings
-import com.mwalczak.dreams.data.agentPrompt
+import com.mwalczak.dreams.data.Sync
 
 /** The modules of this tab. Each has its place already; one that is built gets a route of its own instead of [ModuleScreen]. */
 @Keep
@@ -80,38 +76,21 @@ fun ModuleScreen(module: Module, onBack: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(settings: Settings, onAgent: () -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(settings: Settings, sync: Sync, onAgent: () -> Unit, onBack: () -> Unit) {
     val look by settings.look.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         BackBar("Ustawienia", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = EDGE).padding(bottom = APART), Arrangement.spacedBy(EDGE)) {
             Section("Wygląd") { Wrapped { Look.entries.forEach { Choice(it.label, look == it) { settings.choose(it) } } } }
             Section("Prywatność") {
-                Text("To prototyp z wymyślonymi snami. Nie zapisuj w nim jeszcze prawdziwych: baza na telefonie nie jest zaszyfrowana.", style = MaterialTheme.typography.bodyLarge)
-                Quiet("Aplikacja nie ma dostępu do internetu, więc nic nie opuszcza telefonu.", Modifier.padding(top = BESIDE))
+                Text("Dziennik na tym telefonie jest zaszyfrowany kluczem, który nie opuszcza telefonu.", style = MaterialTheme.typography.bodyLarge)
+                if (BuildConfig.DEBUG) Quiet("To wersja testowa z wymyślonymi snami. Nie zapisuj w niej prawdziwych.", Modifier.padding(top = BESIDE))
             }
-            Section("Synchronizacja") { Quiet("Wyłączona. Pojawi się po ustaleniu prywatnego serwera i zabezpieczeń.") }
+            SyncSection(sync)
             Section("Agent AI") {
                 Quiet("Prompt dla Twojego własnego agenta. Sama aplikacja nie korzysta z AI.")
                 TextLink("Zobacz prompt i klucz", onAgent)
             }
-        }
-    }
-}
-
-/** The prompt for the user's own agent. There are no keys before signing in, so copying and resetting wait for that. */
-@Composable
-fun AgentScreen(onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        BackBar("Agent AI", onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = EDGE).padding(bottom = APART), Arrangement.spacedBy(GROUPS)) {
-            Text("Klucz pojawi się tu po uruchomieniu serwera i zalogowaniu. Tak będzie wyglądać gotowy prompt:", style = MaterialTheme.typography.bodyLarge)
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Text(agentPrompt("<TWÓJ_KLUCZ>"), Modifier.padding(GROUPS), style = MaterialTheme.typography.bodyMedium)
-            }
-            Button({}, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = false) { Text("Kopiuj prompt z kluczem") }
-            TextButton({}, Modifier.fillMaxWidth(), enabled = false) { Text("Resetuj klucz") }
-            Quiet("Agent, któremu dasz klucz, przeczyta Twoje sny i prześle je do dostawcy swojego modelu AI. Klucz będzie można w każdej chwili zresetować, wtedy stary przestaje działać.")
         }
     }
 }

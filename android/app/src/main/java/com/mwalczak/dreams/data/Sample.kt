@@ -9,7 +9,7 @@ val SUGGESTED_EMOTIONS = listOf("spokój", "radość", "ciekawość", "zachwyt",
 val SUGGESTED_ARCHETYPES = listOf("Cień", "Anima", "Animus", "Jaźń", "Mędrzec", "Wielka Matka", "Dziecko", "Wędrowiec")
 
 /** Invented dreams of an invented person, dated back from [today]. No real entry may ever be put here. */
-fun sampleJournal(today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Journal = SampleWriter(today, zone).write()
+fun sampleJournal(today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Everything = SampleWriter(today, zone).write()
 
 private class SampleWriter(private val today: LocalDate, private val zone: ZoneId) {
     private val dreams = mutableListOf<Dream>()
@@ -49,7 +49,7 @@ private class SampleWriter(private val today: LocalDate, private val zone: ZoneI
 
     private fun f(name: String, intensity: Intensity? = null) = FeelingDraft(name, intensity)
 
-    fun write(): Journal {
+    fun write(): Everything {
         val library = dream(
             1, "Biblioteka pod jeziorem",
             "Schodzę po kamiennych schodach pod powierzchnię jeziora, ale woda mnie nie moczy. Na dole jest biblioteka, bardzo cicha. " +
@@ -100,6 +100,6 @@ private class SampleWriter(private val today: LocalDate, private val zone: ZoneI
 
         val yesterday = CheckIn(newId(), today.minusDays(1), Mood.Calm, Stamp(at(today.minusDays(1), 8))).also(checkIns::add)
         feelings += Feeling(newId(), null, yesterday.id, Phase.Awake, "spokój", Intensity.Clear, 0, yesterday.stamp)
-        return Journal(dreams, notes, feelings, checkIns, elements, occurrences, links)
+        return Everything(dreams, notes, feelings, checkIns, elements, occurrences, links)
     }
 }

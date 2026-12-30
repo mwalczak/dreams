@@ -1,0 +1,217 @@
+package com.mwalczak.dreams.data
+
+import androidx.room.withTransaction
+import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+
+@Serializable
+private class SavedSession(val token: String, val account: Account)
+
+data class SyncState(
+    /** Null when nobody is signed in. */
+    val account: Account? = null,
+    val running: Boolean = false,
+    /** When it last went through, since the app was started. */
+    val doneAt: Instant? = null,
+    val problem: String? = null,
+    /** Records that the server doesn't have yet. */
+    val waiting: Int = 0,
+)
+
+/**
+ * Keeps the journal the same here and on the server, once someone is signed in; see docs/synchronizacja.md. It never stands in
+ * the way of writing: what can't be sent now waits.
+ */
+class Sync(private val db: JournalDatabase, private val store: JournalStore, private val api: Api, private val secrets: Secrets, private val scope: CoroutineScope) {
+    private val dao = db.journal()
+    private val running = Mutex()
+    private val asked = Channel<Unit>(Channel.CONFLATED)
+    private var token: String? = null
+    private val _state = MutableStateFlow(SyncState())
+    val state: StateFlow<SyncState> = _state
+
+    init {
+        // A session that can't be opened is as good as none.
+        runCatching { secrets[SESSION]?.let { wire.decodeFromString<SavedSession>(it) } }.getOrNull()?.let {
+            token = it.token
+            _state.value = SyncState(it.account)
+        }
+    }
+
+    /** Sends changes soon after they are made, and whenever [now] is called. */
+    @OptIn(FlowPreview::class)
+    fun start(changes: Flow<Any>) {
+        scope.launch { for (ask in asked) run() }
+        scope.launch {
+            changes.collect { count() }
+        }
+        scope.launch { changes.debounce(3_000).collect { if (count() > 0) now() } }
+        now()
+    }
+
+    fun now() { asked.trySend(Unit) }
+
+    private suspend fun count() = dao.waiting().also { waiting -> _state.update { it.copy(waiting = waiting) } }
+
+    suspend fun googleClientId() = api.googleClientId() ?: throw Problem("Logowanie nie jest jeszcze włączone na serwerze.")
+
+    /** The first account to sign in owns the journal of this phone; another one is refused, so that two journals never mix. */
+    suspend fun signIn(idToken: String) = running.withLock {
+        val (token, account) = api.signIn(idToken)
+        val own = store.exclusively {
+            val point = dao.syncPoint() ?: SyncPoint(owner = account.id).also { dao.savePoint(it) }
+            point.owner == account.id
+        }
+        if (!own) {
+            runCatching { api.signOut(token) }
+            throw Problem("Dziennik na tym telefonie należy do innego konta. Zaloguj się tym, którego używano wcześniej.")
+        }
+        secrets[SESSION] = wire.encodeToString(SavedSession(token, account))
+        this.token = token
+        _state.update { it.copy(account = account, problem = null) }
+        now()
+    }
+
+    /** The journal stays on the phone. */
+    suspend fun signOut() = running.withLock {
+        // Without the network the session ends here now, and on the server when it expires.
+        token?.let { try { api.signOut(it) } catch (_: Problem) { } }
+        forget()
+        _state.update { it.copy(problem = null, doneAt = null) }
+    }
+
+    private fun forget() {
+        secrets[SESSION] = null
+        token = null
+        _state.update { it.copy(account = null) }
+    }
+
+    suspend fun agentKey(): String? = asUser { api.agentKey(it) }
+    suspend fun resetAgentKey(): String? = asUser { api.resetAgentKey(it) }
+
+    private suspend fun <T> asUser(call: suspend (String) -> T): T = try {
+        call(token ?: throw SignedOut())
+    } catch (e: SignedOut) {
+        forget()
+        throw e
+    }
+
+    /** One whole exchange. Says in [state] how it went. */
+    suspend fun run() = running.withLock {
+        if (token == null) return@withLock
+        _state.update { it.copy(running = true) }
+        val problem = try {
+            asUser { exchange(it) }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            wordsFor(e)
+        }
+        _state.update { it.copy(running = false, problem = problem, doneAt = if (problem == null) Instant.now() else it.doneAt) }
+        count()
+    }
+
+    private suspend fun exchange(token: String) {
+        // Again when reading brought something that makes a record go again, such as a deletion that lost to a change.
+        repeat(3) {
+            while (true) {
+                val batch = store.exclusively { toSend() }
+                if (batch.isEmpty()) break
+                val answer = api.push(token, batch.map { it.toWire() })
+                change { sent(batch, answer) }
+            }
+            while (true) {
+                val point = dao.syncPoint() ?: return
+                val answer = api.pull(token, point.cursor)
+                val last = answer.records.lastOrNull() ?: break
+                change {
+                    val here = here()
+                    answer.records.forEach { read(here[it.id], it) }
+                    dao.savePoint(point.copy(cursor = last.revision))
+                }
+                if (!answer.more) break
+            }
+            if (dao.waiting() == 0) return
+        }
+    }
+
+    private suspend fun change(block: suspend () -> Unit) = store.exclusively { db.withTransaction { block() } }
+    private suspend fun here() = dao.everything().all.associateBy { it.id }
+
+    private suspend fun toSend(): List<Record> {
+        val undecided = dao.conflicts().map { it.id }.toSet()
+        var size = 0
+        return dao.everything().all.filter { it.stamp.pending && it.id !in undecided }.take(MAX_RECORDS)
+            .takeWhile { size += textOf(it).length; size <= MAX_TEXT || size == textOf(it).length }
+    }
+
+    private fun textOf(record: Record) = when (record) { is Dream -> record.original; is Note -> record.text; else -> "" }
+
+    private suspend fun sent(batch: List<Record>, answer: Pushed) {
+        val here = here()
+        val sent = batch.associateBy { it.id }
+        answer.accepted.forEach { (id, revision) ->
+            val now = here[id] ?: return@forEach
+            when {
+                // Changed again while it was on its way: it goes once more, as a change to the version just sent.
+                now != sent[id] -> dao.save(Everything.of(listOf(now.with(now.stamp.copy(revision = revision)))))
+                now.stamp.deletedAt != null -> dao.drop(now)
+                else -> dao.save(Everything.of(listOf(now.with(now.stamp.copy(revision = revision, pending = false)))))
+            }
+        }
+        answer.conflicts.forEach { other -> here[other.id]?.let { meet(it, other) } }
+    }
+
+    /** Takes in what changed on the server. */
+    private suspend fun read(here: Record?, other: WireRecord) {
+        when {
+            here != null && other.revision <= here.stamp.revision -> {}
+            here != null && here.stamp.pending -> meet(here, other)
+            else -> other.toRecord()?.let { dao.save(Everything.of(listOf(it))) } ?: here?.let { dao.drop(it) }
+        }
+    }
+
+    /** [here] was changed on this phone and [other] on the server, without one knowing of the other. */
+    private suspend fun meet(here: Record, other: WireRecord) {
+        dao.settle(here.id)
+        val there = other.toRecord()
+        val deleted = here.stamp.deletedAt != null
+        when {
+            there == null && deleted -> dao.drop(here)
+            // A deletion loses to a change, here and there: something deleted once more is better than something lost.
+            there == null -> dao.save(Everything.of(listOf(here.with(here.stamp.copy(revision = other.revision)))))
+            deleted || here !is Dream || here.copy(stamp = there.stamp) == there -> dao.save(Everything.of(listOf(there)))
+            else -> dao.saveConflict(conflictOf(other))
+        }
+    }
+
+    private fun Record.with(stamp: Stamp): Record = when (this) {
+        is Dream -> copy(stamp = stamp)
+        is Note -> copy(stamp = stamp)
+        is Feeling -> copy(stamp = stamp)
+        is CheckIn -> copy(stamp = stamp)
+        is Element -> copy(stamp = stamp)
+        is Occurrence -> copy(stamp = stamp)
+        is DreamLink -> copy(stamp = stamp)
+    }
+
+    private companion object {
+        const val SESSION = "session"
+        const val MAX_RECORDS = 300
+        /** In characters. The server takes 16 MB, and one can have 4 bytes. */
+        const val MAX_TEXT = 1_000_000
+    }
+}

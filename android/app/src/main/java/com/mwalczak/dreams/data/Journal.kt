@@ -13,6 +13,10 @@ data class Journal(
     val elements: List<Element> = emptyList(),
     val occurrences: List<Occurrence> = emptyList(),
     val links: List<DreamLink> = emptyList(),
+    /** What the user's agent proposed. It is nowhere else here, so it is neither counted nor found before it is accepted. */
+    val proposals: Proposals = Proposals(),
+    /** The server's versions of dreams that were changed in two places. */
+    val conflicts: Map<String, Dream> = emptyMap(),
 ) {
     /** The newest first; those of one day in the order they were written, the last one first. */
     val chronicle: List<Dream> = dreams.sortedWith(compareByDescending<Dream> { it.day }.thenByDescending { it.stamp.createdAt })
@@ -28,6 +32,9 @@ data class Journal(
 
     /** The last dream that has something to read. */
     val latestDream get() = chronicle.firstOrNull { it.kind == EntryKind.Dream }
+
+    /** Dreams on which the user has something to decide. */
+    val toDecide get() = chronicle.filter { it.id in proposals.byDream || it.id in conflicts }
 
     fun notesOf(dreamId: String, kind: NoteKind) = notesByDream[dreamId].orEmpty().filter { it.kind == kind }.sortedBy { it.stamp.createdAt }
     fun feelingsOf(dreamId: String, phase: Phase) = feelingsByDream[dreamId].orEmpty().filter { it.phase == phase }.sortedBy { it.position }
@@ -94,6 +101,18 @@ data class Journal(
         elementsByDream[dream.id].orEmpty().forEach { add(it.name) }
         feelingsByDream[dream.id].orEmpty().forEach { add(it.name) }
     }.joinToString("\n")
+}
+
+/** [elements] are those that only a proposal needs. */
+data class Proposals(
+    val notes: List<Note> = emptyList(),
+    val feelings: List<Feeling> = emptyList(),
+    val occurrences: List<Occurrence> = emptyList(),
+    val elements: List<Element> = emptyList(),
+) {
+    val byDream: Map<String, Int> = (notes.mapNotNull { it.dreamId } + feelings.mapNotNull { it.dreamId } + occurrences.map { it.dreamId }).groupingBy { it }.eachCount()
+
+    fun of(dreamId: String) = Proposals(notes.filter { it.dreamId == dreamId }, feelings.filter { it.dreamId == dreamId }, occurrences.filter { it.dreamId == dreamId }, elements)
 }
 
 enum class Period(val label: String, val days: Long?) { All("Cały czas", null), Week("7 dni", 7), Month("30 dni", 30), Year("Rok", 365) }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Lets the version for trying things out talk to an API on the developer's own computer. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

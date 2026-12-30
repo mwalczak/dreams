@@ -62,6 +62,8 @@ fun DreamScreen(
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = APART)) {
             Column(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(APART)) {
                 Heading(dream)
+                journal.conflicts[id]?.let { other -> TwoVersions(dream, other) { mine -> scope.launch { store.settle(id, mine) } } }
+                if (id in journal.proposals.byDream) ProposalList(journal.proposals.of(id), journal, { scope.launch { store.accept(it) } }, { scope.launch { store.reject(it) } })
                 if (dream.kind == EntryKind.NotRemembered) {
                     Text("Tej nocy sen się nie zachował.", style = DreamText)
                 } else {
@@ -152,7 +154,7 @@ private fun NoteSheet(kind: NoteKind, dream: Dream, onClose: () -> Unit, onSave:
     val source: @Composable ColumnScope.() -> Unit = {
         if (kind == NoteKind.Interpretation) Column {
             Quiet("Skąd pochodzi")
-            Wrapped { Origin.entries.forEach { Choice(it.label, origin == it) { origin = it } } }
+            Wrapped { (Origin.entries - Origin.Agent).forEach { Choice(it.label, origin == it) { origin = it } } }
         }
     }
     WritingSheet(title, hint, onClose, start = if (kind == NoteKind.Edited) dream.original else "", extra = source) { onSave(it, origin.takeIf { kind == NoteKind.Interpretation }) }

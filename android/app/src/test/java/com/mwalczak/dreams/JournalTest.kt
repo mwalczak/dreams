@@ -20,7 +20,7 @@ import org.junit.Test
 /** What is worked out from the journal, without Android. */
 class JournalTest {
     private val today = LocalDate.of(2026, 12, 30)
-    private val journal = sampleJournal(today)
+    private val journal = sampleJournal(today).journal()
     private fun titles(filter: DreamFilter) = journal.find(filter, today).map { it.title }
 
     @Test

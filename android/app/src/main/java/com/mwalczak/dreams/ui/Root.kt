@@ -33,6 +33,7 @@ import androidx.navigation.toRoute
 import com.mwalczak.dreams.data.EntryKind
 import com.mwalczak.dreams.data.JournalStore
 import com.mwalczak.dreams.data.Settings
+import com.mwalczak.dreams.data.Sync
 import kotlin.reflect.KClass
 import kotlinx.serialization.Serializable
 
@@ -60,7 +61,7 @@ private val TABS = listOf(
 )
 
 @Composable
-fun Root(store: JournalStore, settings: Settings, nav: NavHostController = rememberNavController()) {
+fun Root(store: JournalStore, sync: Sync, settings: Settings, nav: NavHostController = rememberNavController()) {
     val journal by store.journal.collectAsStateWithLifecycle()
     val entry by nav.currentBackStackEntryAsState()
     val tab = TABS.find { entry?.destination?.hasRoute(it.type) == true }
@@ -102,8 +103,8 @@ fun Root(store: JournalStore, settings: Settings, nav: NavHostController = remem
             composable<ElementRoute> { ElementScreen(it.toRoute<ElementRoute>().id, all, store, nav::popBackStack, ::open) }
             composable<EmotionRoute> { EmotionScreen(it.toRoute<EmotionRoute>().name, all, nav::popBackStack, ::open) }
             composable<ModuleRoute> { ModuleScreen(it.toRoute<ModuleRoute>().module, nav::popBackStack) }
-            composable<SettingsRoute> { SettingsScreen(settings, { nav.navigate(AgentRoute) }, nav::popBackStack) }
-            composable<AgentRoute> { AgentScreen(nav::popBackStack) }
+            composable<SettingsRoute> { SettingsScreen(settings, sync, { nav.navigate(AgentRoute) }, nav::popBackStack) }
+            composable<AgentRoute> { AgentScreen(sync, nav::popBackStack) }
         }
     }
 }

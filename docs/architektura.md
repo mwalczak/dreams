@@ -11,15 +11,19 @@ android/app/src/main/java/com/mwalczak/dreams/
            Database.kt      Room: tabele, zapis w jednej transakcji
            JournalStore.kt  jedyne miejsce, które zmienia dziennik
            Journal.kt       odczyt: wyszukiwanie, filtry, liczniki, powiązania; czysty Kotlin
-           Sample.kt        zmyślone sny
+           Encrypted.kt, Secrets.kt   zaszyfrowany plik bazy i klucz do niego
+           Sync.kt, Api.kt, Wire.kt   synchronizacja, zapytania, postać rekordów w API
+           Sample.kt        zmyślone sny, tylko w wersji debug
   ui/      Theme.kt         kolory, pismo, odstępy, kształty
            Common.kt, Pickers.kt   wspólne elementy
            Root.kt          zakładki i wszystkie ścieżki nawigacji
            Today, JournalList, DreamForm, DreamDetail, Atlas, Me   ekrany
+           Account.kt       logowanie, stan synchronizacji, prompt i klucz agenta
+           Decide.kt        propozycje agenta i wybór między dwiema wersjami
 ```
 
 Ekran czyta gotowy `Journal`, a zmienia go wyłącznie przez `JournalStore`. Zapis zawsze kończy się na telefonie;
-synchronizacja będzie osobnym krokiem, który niczego nie blokuje.
+synchronizacja jest osobnym krokiem, który niczego nie blokuje.
 
 Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.kt` i zastępuje ekran „w przygotowaniu”.
 
@@ -33,9 +37,10 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
 | `check_ins` | Samopoczucie w ciągu dnia |
 | `elements`, `occurrences` | Symbole, osoby, miejsca i archetypy oraz ich wystąpienia w snach |
 | `links` | Sny powiązane ręcznie |
+| `sync`, `conflicts` | Czyj to dziennik i dokąd go pobrano; wersje snów czekające na wybór |
 
-Tabele importu (`Source`, `RawNote`) dojdą z importem, a status „propozycja / zatwierdzone” razem z importem lub agentem:
-dziś wszystko wpisuje sama użytkowniczka.
+`proposed` w `notes`, `feelings` i `occurrences` oznacza propozycję agenta, która czeka na decyzję. Tabele importu (`Source`,
+`RawNote`) dojdą z importem.
 
 ## Decyzje
 
@@ -43,12 +48,13 @@ dziś wszystko wpisuje sama użytkowniczka.
 - **Cały dziennik w pamięci.** Przy setkach czy kilku tysiącach krótkich wpisów to prostsze i szybsze niż osobne zapytania.
 - **Kolory.** Szałwia i bursztyn z palety mają na piasku kontrast około 3:1, za mało dla tekstu. Wypełniają kształty, a tekst
   i przyciski używają ich ciemniejszych odcieni. Test pilnuje kontrastu 4,5:1 w obu trybach.
-- **Bez uprawnienia do internetu** i bez systemowej kopii w chmurze, dopóki synchronizacja nie zostanie uzgodniona.
+- **Baza jest zaszyfrowana** (SQLCipher) losowym kluczem, zamkniętym kluczem z Android Keystore. Gdy nie da się jej otworzyć,
+  aplikacja to mówi i niczego nie usuwa. Jawna baza z pierwszego prototypu jest przenoszona przy starcie.
+- **Internet tylko do własnego API** i dopiero po zalogowaniu. Bez systemowej kopii w chmurze.
 - **Powiązania z podaniem powodu.** Podobne sny pokazują, co mają wspólnego; aplikacja nie ocenia, co to znaczy.
 
 ## Zanim pojawią się prawdziwe sny
 
-1. Szyfrowanie bazy na telefonie (SQLCipher, klucz w Android Keystore) i opcjonalna blokada PIN-em lub biometrią.
-2. Serwer, logowanie i synchronizacja według [synchronizacja.md](synchronizacja.md), sprawdzone na zmyślonych danych.
-3. Kopie zapasowe z próbą odtworzenia.
-4. Usunięcie zmyślonych snów z pierwszego uruchomienia.
+1. Serwer produkcyjny z TLS i kopiami zapasowymi, z próbą odtworzenia.
+2. Podpisana wersja release i sprawdzenie logowania Google na prawdziwym telefonie.
+3. Opcjonalna blokada aplikacji PIN-em lub biometrią.

@@ -34,6 +34,7 @@ fun counted(n: Int, one: String, few: String, many: String): String = "$n " + wh
     else -> many
 }
 fun dreams(n: Int) = counted(n, "sen", "sny", "snów")
+fun proposals(n: Int) = counted(n, "propozycja", "propozycje", "propozycji")
 
 /** A dream without a title is called by its first words. */
 val Dream.name: String get() = title ?: when {

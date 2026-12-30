@@ -1,29 +1,73 @@
 package com.mwalczak.dreams
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import android.util.Log
+import com.mwalczak.dreams.data.Api
 import com.mwalczak.dreams.data.JournalDatabase
 import com.mwalczak.dreams.data.JournalStore
+import com.mwalczak.dreams.data.KeystoreSeal
+import com.mwalczak.dreams.data.Seal
+import com.mwalczak.dreams.data.Secrets
 import com.mwalczak.dreams.data.Settings
+import com.mwalczak.dreams.data.Sync
+import com.mwalczak.dreams.data.openEncrypted
 import com.mwalczak.dreams.data.sampleJournal
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
+sealed interface Opened {
+    data object NotYet : Opened
+    class Ready(val store: JournalStore, val sync: Sync) : Opened
+    /** The encrypted file is there and can't be read. */
+    data object Failed : Opened
+}
+
 /** Holds what lives as long as the app. */
-class DreamsApp : Application() {
+open class DreamsApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    lateinit var store: JournalStore private set
     lateinit var settings: Settings private set
+    private val _opened = MutableStateFlow<Opened>(Opened.NotYet)
+    val opened: StateFlow<Opened> = _opened
+
+    // Tests on a computer have neither a secure key store nor the library that encrypts.
+    protected open val seal: Seal get() = KeystoreSeal
+    protected open fun open(secrets: Secrets): JournalDatabase = openEncrypted(this, secrets)
 
     override fun onCreate() {
         super.onCreate()
         settings = Settings(this)
-        val db = JournalDatabase.open(this)
-        val tables = arrayOf("dreams", "notes", "feelings", "check_ins", "elements", "occurrences", "links")
-        store = JournalStore(db.journal(), db.invalidationTracker.createFlow(*tables), scope)
-        // The prototype starts with invented dreams; this line goes when real ones may be written.
-        scope.launch { store.startWith(sampleJournal(LocalDate.now())) }
+        scope.launch(Dispatchers.IO) {
+            _opened.value = try {
+                val secrets = Secrets(this@DreamsApp, seal)
+                val db = open(secrets)
+                val store = JournalStore(db.journal(), db.changes(), scope)
+                // Invented dreams, only in the version for trying things out.
+                if (BuildConfig.DEBUG) store.startWith(sampleJournal(LocalDate.now()))
+                Opened.Ready(store, Sync(db, store, Api(BuildConfig.API_URL), secrets, scope).also { it.start(db.changes()); whenOnline(it::now) })
+            } catch (e: Exception) {
+                fail(e)
+            } catch (e: LinkageError) {
+                fail(e)
+            }
+        }
+    }
+
+    private fun fail(e: Throwable): Opened {
+        // Only what kind of problem it is: a message of the database could quote its content.
+        Log.e("Dreams", "The journal could not be opened: ${e.javaClass.name}")
+        return Opened.Failed
+    }
+
+    private fun whenOnline(action: () -> Unit) {
+        getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = action()
+        })
     }
 }

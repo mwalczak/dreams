@@ -7,10 +7,17 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mwalczak.dreams.data.Look
+import com.mwalczak.dreams.ui.CantOpenScreen
 import com.mwalczak.dreams.ui.DreamsTheme
 import com.mwalczak.dreams.ui.Root
 
@@ -27,7 +34,17 @@ class MainActivity : ComponentActivity() {
                 val bars = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(bars, bars)
             }
-            DreamsTheme(dark) { Root(app.store, app.settings) }
+            DreamsTheme(dark) {
+                val opened by app.opened.collectAsStateWithLifecycle()
+                when (val it = opened) {
+                    Opened.NotYet -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
+                    Opened.Failed -> CantOpenScreen()
+                    is Opened.Ready -> {
+                        LifecycleEventEffect(Lifecycle.Event.ON_START) { it.sync.now() }
+                        Root(it.store, it.sync, app.settings)
+                    }
+                }
+            }
         }
     }
 }

@@ -14,7 +14,25 @@ import com.mwalczak.dreams.data.JournalStore
 import com.mwalczak.dreams.data.NoteKind
 import com.mwalczak.dreams.data.Phase
 import com.mwalczak.dreams.data.sampleJournal
+import android.database.sqlite.SQLiteDatabase
+import com.mwalczak.dreams.data.DreamFilter
+import com.mwalczak.dreams.data.Element
+import com.mwalczak.dreams.data.Everything
+import com.mwalczak.dreams.data.Feeling
+import com.mwalczak.dreams.data.Note
+import com.mwalczak.dreams.data.Occurrence
+import com.mwalczak.dreams.data.Origin
+import com.mwalczak.dreams.data.Stamp
+import com.mwalczak.dreams.data.conflictOf
+import com.mwalczak.dreams.data.toWire
+import java.io.File
+import java.time.Instant
 import java.time.LocalDate
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -106,5 +124,77 @@ class StoreTest {
         store.delete(id)
         store.startWith(sampleJournal(LocalDate.now()))
         assertTrue(journal().dreams.isEmpty())
+    }
+
+    private val now = Instant.parse("2026-12-30T08:00:00Z")
+
+    @Test
+    fun `proposals are apart until accepted`() = runBlocking {
+        val id = store.save(draft.copy(during = listOf(FeelingDraft("lęk")), elements = listOf(ElementDraft(ElementKind.Symbol, "las"))))
+        val forest = journal().elements.single()
+        val river = Element("river", ElementKind.Symbol, "rzeka", Stamp(now))
+        val moon = Element("moon", ElementKind.Symbol, "księżyc", Stamp(now))
+        fun seen(name: String, element: Element) = Occurrence(name, id, element.id, Stamp(now), proposed = true)
+        db.journal().save(Everything(
+            notes = listOf(Note("note", NoteKind.Interpretation, id, origin = Origin.Agent, day = LocalDate.of(2026, 12, 30), text = "Może droga", stamp = Stamp(now), proposed = true)),
+            feelings = listOf("lęk", "ulga").map { Feeling("feeling $it", id, null, Phase.During, it, stamp = Stamp(now), proposed = true) },
+            elements = listOf(river, moon), occurrences = listOf(seen("forest again", forest), seen("river seen", river), seen("moon seen", moon)),
+        ))
+        journal().let {
+            assertEquals(6, it.proposals.byDream[id])
+            assertEquals(listOf("las"), it.elements.map { e -> e.name })
+            assertEquals(listOf("lęk" to 1), it.emotions)
+            assertTrue(it.find(DreamFilter(words = "droga"), LocalDate.of(2026, 12, 30)).isEmpty())
+        }
+        store.reject(setOf("moon seen"))
+        store.accept(setOf("note", "feeling lęk", "feeling ulga", "forest again", "river seen"))
+        journal().let {
+            assertTrue(it.toDecide.isEmpty())
+            assertEquals(listOf("las", "rzeka"), it.elementsOf(id).map { e -> e.name })
+            assertEquals(listOf("las", "rzeka"), it.elements.map { e -> e.name })
+            assertEquals(listOf("lęk", "ulga"), it.feelingsOf(id, Phase.During).map { f -> f.name })
+            assertEquals(Origin.Agent, it.notesOf(id, NoteKind.Interpretation).single().origin)
+        }
+    }
+
+    @Test
+    fun `both texts stay whichever version is chosen`() = runBlocking {
+        for (mine in listOf(true, false)) {
+            val id = store.save(draft.copy(title = "Moja", original = "Mój tekst"))
+            val other = journal().dream(id)!!.let { it.copy(title = "Tamta", original = "Tamten tekst", stamp = it.stamp.copy(revision = 7)) }
+            db.journal().saveConflict(conflictOf(other.toWire()))
+            assertEquals("Tamta", journal().conflicts.getValue(id).title)
+            store.settle(id, mine)
+            val left = journal()
+            assertTrue(left.conflicts.isEmpty())
+            assertEquals(if (mine) "Moja" else "Tamta", left.dream(id)!!.title)
+            assertEquals("Tamten tekst", left.dream(id)!!.original)
+            assertEquals("Mój tekst", left.notesOf(id, NoteKind.Edited).single().text)
+            assertEquals(7L to mine, left.dream(id)!!.stamp.let { it.revision to it.pending })
+        }
+    }
+
+    @Test
+    fun `a journal of the first version opens with all that was in it`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val file = context.getDatabasePath("old.db").apply { parentFile!!.mkdirs() }
+        val schema = Json.parseToJsonElement(File("schemas/com.mwalczak.dreams.data.JournalDatabase/1.json").readText()).jsonObject.getValue("database").jsonObject
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { old ->
+            schema.getValue("entities").jsonArray.map { it.jsonObject }.forEach { table ->
+                fun run(sql: JsonObject) = old.execSQL(sql.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table.getValue("tableName").jsonPrimitive.content))
+                run(table)
+                table["indices"]?.jsonArray?.forEach { run(it.jsonObject) }
+            }
+            schema.getValue("setupQueries").jsonArray.forEach { old.execSQL(it.jsonPrimitive.content) }
+            old.execSQL("INSERT INTO dreams VALUES ('d', 'Dream', 'Clear', '2026-12-30', 1, 'Las', 'Idę przez las.', 1000, 1000, NULL, 0, 1)")
+            old.execSQL("INSERT INTO feelings (id, dream_id, phase, name, position, created_at, changed_at, revision, pending) VALUES ('f', 'd', 'During', 'spokój', 0, 1000, 1000, 0, 1)")
+            old.version = 1
+        }
+        val now = Room.databaseBuilder(context, JournalDatabase::class.java, "old.db").build()
+        val journal = runBlocking { now.journal().journal() }
+        now.close()
+        assertEquals("Idę przez las.", journal.dream("d")!!.original)
+        assertEquals("spokój", journal.feelingsOf("d", Phase.During).single().name)
+        assertTrue(journal.proposals.byDream.isEmpty())
     }
 }
