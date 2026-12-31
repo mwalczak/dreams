@@ -5,9 +5,11 @@
 //!
 //! A user can also make one key for their own AI agent, sent the same way. It reads that user's journal and proposes
 //! additions to it, and reports ideas and bugs of the app; it can't write the journal itself, nor see or reset the key.
+//!
+//! A chat connected over MCP can do the same as an agent, with tokens of its own (`oauth.rs`) that work only there.
 use axum::{
     extract::FromRequestParts,
-    http::{header, request::Parts},
+    http::{HeaderMap, header, request::Parts},
 };
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::Serialize;
@@ -58,11 +60,11 @@ pub struct Session {
     pub expires_at: DateTime<Utc>,
 }
 
-fn hash_token(token: &str) -> Vec<u8> {
+pub fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-fn random_token(prefix: &str) -> String {
+pub fn random_token(prefix: &str) -> String {
     format!("{prefix}{}", hex::encode(rand::random::<[u8; 32]>()))
 }
 
@@ -128,26 +130,54 @@ pub async fn reset_agent_key(db: &mut PgConnection, sealer: &Sealer, user_id: Uu
 }
 
 /// Who is calling: a user, from the app or through their AI agent.
-#[derive(sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow)]
 pub struct Principal {
     pub id: Uuid,
     pub email: String,
-    /// The session, or the agent key when `is_agent`.
+    /// The session, or when `is_agent` the agent key or the chat's grant.
     credential_id: Uuid,
     is_agent: bool,
+}
+
+fn bearer(headers: &HeaderMap) -> Result<&str, ApiError> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+        .ok_or(ApiError::Unauthorized)
+}
+
+impl Principal {
+    /// The user of a chat connected over MCP, by its access token. Neither a session nor an agent key works here.
+    pub async fn of_chat(headers: &HeaderMap, state: &AppState) -> Result<Self, ApiError> {
+        let user: Self = sqlx::query_as(
+            "SELECT u.id, u.email, g.id AS credential_id, true AS is_agent
+             FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id
+             WHERE t.hash = $1 AND t.kind = 'access' AND t.expires_at > now()",
+        )
+        .bind(hash_token(bearer(headers)?))
+        .fetch_optional(&state.db)
+        .await?
+        .filter(|u: &Self| state.allowed.has(&u.email))
+        .ok_or(ApiError::Unauthorized)?;
+        state.rate_limiter.check(user.credential_id).map_err(ApiError::TooManyRequests)?;
+        sqlx::query(
+            "UPDATE oauth_grants SET last_used_at = now()
+             WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
+        )
+        .bind(user.credential_id)
+        .execute(&state.db)
+        .await?;
+        Ok(user)
+    }
 }
 
 impl FromRequestParts<AppState> for Principal {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        let token = parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .map(str::trim)
-            .ok_or(ApiError::Unauthorized)?;
+        let token = bearer(&parts.headers)?;
         let query = if token.starts_with(AGENT_KEY_PREFIX) {
             "SELECT u.id, u.email, k.id AS credential_id, true AS is_agent
              FROM agent_keys k JOIN users u ON u.id = k.user_id WHERE k.hash = $1"

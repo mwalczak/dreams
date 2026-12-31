@@ -1,0 +1,38 @@
+# ChatGPT i Claude (MCP)
+
+Pod `https://dreams-api.walczaki.com/mcp` działa serwer [MCP](https://modelcontextprotocol.io). Czat, który użytkowniczka połączy ze
+swoim kontem, czyta dziennik i dodaje propozycje, bez klucza i bez promptu.
+
+## Połączenie
+
+1. W ustawieniach czatu dodać własny serwer MCP (*custom connector*) z adresem `https://dreams-api.walczaki.com/mcp` i logowaniem OAuth.
+   W Claude jest to w *Connectors*; w ChatGPT zależy to od planu i wymaga trybu dewelopera.
+2. Na stronie Atlasu wybrać *Zezwól* i zalogować się tym samym kontem Google co w aplikacji.
+
+Połączone czaty widać w aplikacji w *Ja → Ustawienia → Agent AI*. *Rozłącz* odbiera dostęp od razu.
+
+W Claude Code: `claude mcp add --transport http atlas https://dreams-api.walczaki.com/mcp`, potem `/mcp`.
+
+## Co czat może
+
+| Narzędzie | |
+|---|---|
+| `journal_overview`, `search_dreams`, `read_dreams`, `read_waking_days` | Czyta: przegląd, szukanie, całe sny, samopoczucie |
+| `propose_additions` | Proponuje wersję poprawioną, interpretację, emocję, symbol |
+| `propose_dreams`, `list_proposed_dreams` | Proponuje całe nowe sny i sprawdza, co się z nimi stało |
+| `search_reports`, `read_report_comments`, `report_idea_or_bug` | Zgłoszenia pomysłów i błędów aplikacji |
+
+To samo, co agent z kluczem, i tym samym kodem. Propozycje czekają w aplikacji. Przyjmowania, zmiany ani usuwania zapisów w MCP nie
+ma. Zasady dla czatu są w `backend/skills/dreams/MCP.md`; przy zmianie popraw też `SKILL.md`.
+
+## Logowanie
+
+OAuth 2.1 z PKCE, w tym samym API (`backend/src/oauth.rs`, `routes/oauth.rs`):
+
+- **Tylko ChatGPT i Claude.** Czat przedstawia się adresem swojego opisu (*Client ID Metadata Document*), a serwer czyta opisy wyłącznie
+  z `chatgpt.com`, `claude.ai` i `claude.com`. Rejestracji klientów nie ma.
+- **Kto to jest, mówi Google**, i obowiązuje ta sama lista `ALLOWED_EMAILS`, sprawdzana przy każdym zapytaniu.
+- Prośba o dostęp nie jest zapisywana w bazie: wędruje zaszyfrowana i działa 10 minut, tylko w przeglądarce, w której się zaczęła.
+- Token dostępu działa godzinę i tylko pod `/mcp`. Token odnowienia jest jednorazowy i wygasa po 90 dniach nieużywania. Użyty
+  ponownie po ponad minucie kończy całe połączenie, bo mógł zostać skradziony. W bazie są tylko skróty tokenów.
+- Biblioteka `rmcp` nic nie loguje (`main.rs`), bo w jej komunikatach mogłaby się znaleźć treść z dziennika.

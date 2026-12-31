@@ -4,6 +4,8 @@ API działa pod `https://dreams-api.walczaki.com`, na tym samym k3s co garden, w
 
 - **Wdrożenie:** po zielonym CI na `main` rusza `deploy.yml`. Po wdrożeniu sprawdza, że `http` prowadzi na `https`, że prywatne
   adresy bez sesji odpowiadają `401`, robi kopię bazy i odtwarza ją próbnie do osobnej bazy.
+- **Klient Google typu Web** ma w *Authorized redirect URIs* adres `https://dreams-api.walczaki.com/oauth/google`. Bez niego nie
+  da się połączyć czatów ([mcp.md](mcp.md)); aplikacja działa.
 - **Sekrety repozytorium:** `VPS_HOST`, `VPS_SSH_KEY`, `GOOGLE_CLIENT_ID` i `ALLOWED_EMAILS`, czyli adresy, które mogą się
   logować. Po ich zmianie trzeba uruchomić *Build and deploy* ręcznie. Usunięty adres traci wtedy dostęp od razu.
 - **Zgłoszenia** pomysłów i błędów aplikacji (`/v1/reports`) idą do PMO, projekt `DREAMS`. Służą do tego sekrety `PMO_API_URL`

@@ -30,6 +30,8 @@ pub struct GoogleUser {
     #[serde(default)]
     pub email_verified: bool,
     pub name: Option<String>,
+    /// What the sign-in page asked Google to repeat; the app's tokens have none.
+    pub nonce: Option<String>,
 }
 
 /// Why a token was refused. `Invalid` is the caller's fault (401); `Keys` means Google's keys could not be loaded.

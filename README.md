@@ -6,9 +6,10 @@ symboli. Nie jest sennikiem, niczego nie przepowiada i nie diagnozuje.
 | | |
 |---|---|
 | [`android/`](android) | Aplikacja: Kotlin, Jetpack Compose, Room z SQLCipher. Zapisuje i czyta bez internetu |
-| [`backend/`](backend) | API: Rust, Axum, SQLx, Postgres 17. Logowanie, synchronizacja, klucz agenta |
+| [`backend/`](backend) | API: Rust, Axum, SQLx, Postgres 17. Logowanie, synchronizacja, klucz agenta, serwer MCP |
 | [`docs/architektura.md`](docs/architektura.md) | Budowa, model danych, decyzje i kolejne etapy |
 | [`docs/synchronizacja.md`](docs/synchronizacja.md) | Synchronizacja, logowanie i klucz agenta |
+| [`docs/mcp.md`](docs/mcp.md) | ChatGPT i Claude: jak je połączyć i co mogą |
 | [`docs/serwer.md`](docs/serwer.md) | Wdrożenie, wydania aplikacji, kopie zapasowe i odtwarzanie |
 
 API działa pod `dreams-api.walczaki.com`, a podpisana aplikacja jest w

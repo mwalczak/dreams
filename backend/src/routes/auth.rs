@@ -30,7 +30,7 @@ pub struct GoogleSignIn {
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct User {
-    id: Uuid,
+    pub id: Uuid,
     email: String,
     name: Option<String>,
 }
@@ -62,7 +62,7 @@ pub async fn google(State(state): State<AppState>, Json(body): Json<GoogleSignIn
 }
 
 /// The user of a Google account, by its stable id; the address follows the account's.
-async fn find_or_register(db: &mut sqlx::PgConnection, account: GoogleUser) -> ApiResult<User> {
+pub async fn find_or_register(db: &mut sqlx::PgConnection, account: GoogleUser) -> ApiResult<User> {
     let taken = || ApiError::Conflict("this e-mail address already belongs to another Google account".to_owned());
     let known: Result<Option<User>, _> = sqlx::query_as(
         "UPDATE users SET email = $2, updated_at = now() WHERE google_sub = $1 RETURNING id, email, name",

@@ -65,6 +65,8 @@ internal class FakeServer : Dispatcher() {
     /** Whole dreams from the agent: the queue as its items, and what was decided about them. */
     val proposed = linkedMapOf<String, JsonElement>()
     val decisions = mutableListOf<Decisions>()
+    /** The ids of connected chats. */
+    val chats = mutableListOf<String>()
     /** Runs once, after a push was taken in and before the phone hears of it. */
     var meanwhile: () -> Unit = {}
 
@@ -75,6 +77,8 @@ internal class FakeServer : Dispatcher() {
         if (request.headers["Authorization"] != "Bearer t-$user") return MockResponse(401)
         if (!works) return MockResponse(503)
         return when {
+            path == "/v1/me/connections" -> answer(chats.joinToString(",", "[", "]") { """{"id":"$it","name":"ChatGPT","connected_at":"2026-12-31T08:00:00.123456Z","last_used_at":null}""" })
+            request.method == "DELETE" -> { chats -= path.substringAfterLast('/'); MockResponse(204) }
             path == "/v1/me/agent-key" -> answer("""{"key":${if (request.method == "POST") "\"dreams_agent_x\"" else "null"},"created_at":null}""")
             path == "/v1/dream-proposals/report" -> answer("""{"total":{"waiting":${proposed.size},"accepted":0,"rejected":0},"sources":{}}""")
             path == "/v1/dream-proposals/decisions" -> {
@@ -367,5 +371,14 @@ class SyncTest {
         val again = Sync(phone.db, phone.store, Api(web.url("/").toString().trimEnd('/')), phone.secrets, scope)
         assertEquals(Account("ola", "ola@example.com"), again.state.value.account)
         assertNull(again.agentKey())
+    }
+
+    @Test
+    fun `a chat can be disconnected`() = runBlocking {
+        val phone = Phone().signIn()
+        server.chats += listOf("a", "b")
+        val chats = phone.sync.chats()
+        assertEquals(listOf("a", "b"), chats.map { it.id })
+        assertEquals(listOf("b"), phone.sync.disconnect(chats.first()).map { it.id })
     }
 }

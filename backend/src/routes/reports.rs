@@ -158,7 +158,7 @@ pub async fn create(
         // Files are passed on as they arrive, so the report has to exist before the first one.
         let created = match &mut created {
             Some(created) => created,
-            None => created.insert(send(&state, pmo, &user, &fields).await?),
+            None => created.insert(send(&state, &user, &fields).await?),
         };
         let name = field.file_name().unwrap_or("file").to_owned();
         files += 1;
@@ -178,13 +178,15 @@ pub async fn create(
     }
     let created = match created {
         Some(created) => created,
-        None => send(&state, pmo, &user, &fields).await?,
+        None => send(&state, &user, &fields).await?,
     };
     Ok((StatusCode::CREATED, Json(created)))
 }
 
-#[derive(Default)]
-struct Fields {
+/// The texts of a report. A chat sends just these; the app and agents also files.
+#[derive(Default, Deserialize)]
+pub struct Fields {
+    #[serde(rename = "type")]
     issue_type: Option<String>,
     title: Option<String>,
     description: Option<String>,
@@ -215,7 +217,8 @@ impl Fields {
 }
 
 /// Checks the fields and makes the report in the caller's name.
-async fn send(state: &AppState, pmo: &Pmo, user: &Principal, fields: &Fields) -> ApiResult<CreatedReport> {
+pub async fn send(state: &AppState, user: &Principal, fields: &Fields) -> ApiResult<CreatedReport> {
+    let pmo = pmo(state)?;
     let title = text("title", fields.title.as_deref().unwrap_or_default(), 200)?;
     if title.chars().count() < 3 {
         return Err(bad("title is too short (at least 3 characters)"));

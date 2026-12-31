@@ -11,7 +11,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use dreams_api::{
-    AppState, app, auth::AllowedEmails, google::GoogleAuth, pmo::Pmo, ratelimit::RateLimiter, sealed::Sealer,
+    AppState, app, auth::AllowedEmails, google::GoogleAuth, oauth::Clients, pmo::Pmo, ratelimit::RateLimiter,
+    sealed::Sealer,
 };
 use http_body_util::BodyExt;
 use jsonwebtoken::{
@@ -23,6 +24,11 @@ use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower::ServiceExt;
 
 const CLIENT_ID: &str = "test-client.apps.googleusercontent.com";
+const CHAT: &str = "https://chatgpt.com/oauth/client.json";
+const CHAT_BACK: &str = "https://chatgpt.com/connector_platform_oauth_redirect";
+/// The PKCE pair of RFC 7636.
+const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 /// Stands in for Google's signing key.
 const TEST_KEY: &[u8] = include_bytes!("fixtures/test-google-key.pem");
 const DREAM: &str = "00000000-0000-4000-8000-000000000001";
@@ -39,6 +45,12 @@ fn state(db: PgPool, allowed: &str) -> AppState {
         google: Some(Arc::new(GoogleAuth::with_keys(CLIENT_ID.to_owned(), JwkSet { keys: vec![jwk] }))),
         sealer: Sealer::new([7; 32]),
         pmo: None,
+        clients: Arc::new(Clients::Fixed(vec![
+            serde_json::from_value(json!({
+                "client_id": CHAT, "client_name": "Chat <Test>", "redirect_uris": [CHAT_BACK],
+            }))
+            .unwrap(),
+        ])),
     }
 }
 
@@ -175,6 +187,10 @@ async fn nothing_private_without_signing_in(db: PgPool) {
         (Method::GET, "/v1/reports/DREAMS-1/comments"),
         (Method::POST, "/v1/reports"),
         (Method::POST, "/v1/auth/sign-out"),
+        (Method::GET, "/v1/me/connections"),
+        (Method::DELETE, "/v1/me/connections/00000000-0000-4000-8000-000000000001"),
+        (Method::GET, "/mcp"),
+        (Method::POST, "/mcp"),
     ] {
         for token in ["", "dreams_wrong", "dreams_agent_wrong"] {
             let (status, body) = app.call(method.clone(), path, token, json!({})).await;
@@ -853,4 +869,355 @@ async fn unavailable_without_a_database_and_silent_about_the_reason() {
     let app = TestApp::new(nowhere);
     let answer = app.call(Method::GET, "/healthz", "", Value::Null).await;
     assert_eq!(answer, (StatusCode::SERVICE_UNAVAILABLE, json!({ "status": "unavailable" })));
+}
+
+/// What a browser and a chat do in the sign-in of a chat.
+impl TestApp {
+    async fn send(&self, method: Method, path: &str, cookie: &str, form: &[(&str, &str)]) -> (Response, String) {
+        let body = reqwest::Url::parse_with_params("http://x", form).unwrap().query().unwrap_or_default().to_owned();
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::COOKIE, cookie)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(body))
+            .unwrap();
+        let (parts, body) = self.router.clone().oneshot(request).await.unwrap().into_parts();
+        let text = String::from_utf8(body.collect().await.unwrap().to_bytes().to_vec()).unwrap();
+        (Response::from_parts(parts, Body::empty()), text)
+    }
+
+    async fn ask(&self, changes: &[(&str, &str)]) -> (Response, String) {
+        let mut asked = vec![
+            ("client_id", CHAT),
+            ("redirect_uri", CHAT_BACK),
+            ("response_type", "code"),
+            ("code_challenge", CHALLENGE),
+            ("code_challenge_method", "S256"),
+            ("state", "chat's state"),
+            ("scope", "journal"),
+            ("resource", "https://dreams.test/mcp"),
+        ];
+        for (field, value) in changes {
+            asked.retain(|(f, _)| f != field);
+            asked.push((field, value));
+        }
+        let url = reqwest::Url::parse_with_params("https://dreams.test/oauth/authorize", asked).unwrap();
+        self.send(Method::GET, &format!("/oauth/authorize?{}", url.query().unwrap()), "", &[]).await
+    }
+
+    /// Asks and agrees: the browser's cookie, and the state and nonce that Google gets.
+    async fn agree(&self) -> (String, String, String) {
+        let (response, page) = self.ask(&[]).await;
+        assert_eq!(response.status(), StatusCode::OK, "{page}");
+        let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+        let request = page.split("name=\"request\" value=\"").nth(1).unwrap().split('"').next().unwrap();
+        let (other_browser, _) = self.send(Method::POST, "/oauth/consent", "", &[("request", request)]).await;
+        assert_eq!(other_browser.status(), StatusCode::BAD_REQUEST);
+        // Agreeing can't be left out.
+        let skipped = [("state", request), ("id_token", "x")];
+        assert_eq!(
+            self.send(Method::POST, "/oauth/google", &cookie, &skipped).await.0.status(),
+            StatusCode::BAD_REQUEST
+        );
+        let (response, _) = self.send(Method::POST, "/oauth/consent", &cookie, &[("request", request)]).await;
+        let google = answer(response.headers()[header::LOCATION].to_str().unwrap());
+        assert_eq!(google["client_id"], CLIENT_ID);
+        assert_eq!(google["redirect_uri"], "https://dreams.test/oauth/google");
+        (cookie, google["state"].clone(), google["nonce"].clone())
+    }
+
+    async fn google_says(&self, cookie: &str, state: &str, id_token: &str) -> (StatusCode, String) {
+        let form = [("state", state), ("id_token", id_token)];
+        let (response, page) = self.send(Method::POST, "/oauth/google", cookie, &form).await;
+        (response.status(), page)
+    }
+
+    async fn code(&self, email: &str) -> String {
+        let (cookie, state, nonce) = self.agree().await;
+        let (status, page) = self.google_says(&cookie, &state, &id_token(email, json!({ "nonce": nonce }))).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let url = page.split("content=\"0;url=").nth(1).unwrap().split('"').next().unwrap().replace("&amp;", "&");
+        assert!(url.starts_with(CHAT_BACK), "{url}");
+        let answer = answer(&url.replace("&#39;", "'"));
+        assert_eq!((&*answer["state"], &*answer["iss"]), ("chat's state", "https://dreams.test"));
+        answer["code"].clone()
+    }
+
+    async fn token(&self, form: &[(&str, &str)]) -> (StatusCode, Value) {
+        let (response, body) = self.send(Method::POST, "/oauth/token", "", form).await;
+        (response.status(), serde_json::from_str(&body).unwrap())
+    }
+
+    async fn redeem(&self, code: &str) -> (StatusCode, Value) {
+        self.token(&[
+            ("grant_type", "authorization_code"),
+            ("client_id", CHAT),
+            ("code", code),
+            ("redirect_uri", CHAT_BACK),
+            ("code_verifier", VERIFIER),
+            ("resource", "https://dreams.test/mcp"),
+        ])
+        .await
+    }
+
+    async fn renew(&self, refresh: &str) -> (StatusCode, Value) {
+        self.token(&[("grant_type", "refresh_token"), ("client_id", CHAT), ("refresh_token", refresh)]).await
+    }
+
+    /// Connects a chat and gives its access and refresh tokens.
+    async fn connect(&self, email: &str) -> (String, String) {
+        let (status, tokens) = self.redeem(&self.code(email).await).await;
+        assert_eq!(status, StatusCode::OK, "{tokens}");
+        (tokens["access_token"].as_str().unwrap().to_owned(), tokens["refresh_token"].as_str().unwrap().to_owned())
+    }
+
+    async fn mcp(&self, token: &str, method: &str, params: Value) -> (StatusCode, Value) {
+        let request = Request::post("/mcp")
+            .header(header::HOST, "dreams.test")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCEPT, "application/json, text/event-stream")
+            .body(Body::from(json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string()))
+            .unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    /// The answer of a tool, or its error.
+    async fn tool(&self, token: &str, name: &str, arguments: Value) -> Result<Value, String> {
+        let (status, answer) = self.mcp(token, "tools/call", json!({ "name": name, "arguments": arguments })).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let text = answer["result"]["content"][0]["text"].as_str().unwrap_or_else(|| panic!("{answer}"));
+        if answer["result"]["isError"] == true { Err(text.to_owned()) } else { Ok(serde_json::from_str(text).unwrap()) }
+    }
+}
+
+fn answer(url: &str) -> std::collections::HashMap<String, String> {
+    reqwest::Url::parse(url).unwrap().query_pairs().into_owned().collect()
+}
+
+#[sqlx::test]
+async fn a_chat_finds_out_how_to_get_access(db: PgPool) {
+    let app = TestApp::new(db);
+    let response = app.router.clone().oneshot(Request::post("/mcp").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let told = response.headers()[header::WWW_AUTHENTICATE].to_str().unwrap();
+    assert!(told.contains("resource_metadata=\"https://dreams.test/.well-known/oauth-protected-resource/mcp\""));
+    let resource = app.get("/.well-known/oauth-protected-resource/mcp", "").await;
+    assert_eq!(resource["resource"], "https://dreams.test/mcp");
+    assert_eq!(resource["authorization_servers"], json!(["https://dreams.test"]));
+    let server = app.get("/.well-known/oauth-authorization-server", "").await;
+    assert_eq!(server["issuer"], "https://dreams.test");
+    assert_eq!(server["code_challenge_methods_supported"], json!(["S256"]));
+    assert_eq!(server["client_id_metadata_document_supported"], true);
+}
+
+#[sqlx::test]
+async fn only_a_known_chat_may_ask(db: PgPool) {
+    let app = TestApp::new(db);
+    let (response, page) = app.ask(&[]).await;
+    assert!(page.contains("Chat &lt;Test&gt;") && page.contains("chatgpt.com"), "{page}");
+    assert_eq!(response.headers()[header::X_FRAME_OPTIONS], "DENY");
+    // Nobody is sent to an address that isn't known.
+    for unknown in [("client_id", "https://evil.example/oauth/client.json"), ("redirect_uri", "https://evil.example/")]
+    {
+        let (response, _) = app.ask(&[unknown]).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(!response.headers().contains_key(header::LOCATION));
+    }
+    for (change, error) in [
+        (("code_challenge_method", "plain"), "invalid_request"),
+        (("response_type", "token"), "unsupported_response_type"),
+        (("resource", "https://other.test/mcp"), "invalid_target"),
+    ] {
+        let (response, _) = app.ask(&[change]).await;
+        let back = answer(response.headers()[header::LOCATION].to_str().unwrap());
+        assert_eq!((&*back["error"], &*back["iss"]), (error, "https://dreams.test"));
+    }
+}
+
+#[sqlx::test]
+async fn a_chat_gets_in_only_through_the_users_sign_in(db: PgPool) {
+    let app = TestApp::new(db.clone());
+    let (cookie, state, nonce) = app.agree().await;
+    let right = json!({ "nonce": nonce });
+    let token = id_token("ola@example.com", right.clone());
+    assert_eq!(app.google_says("", &state, &token).await.0, StatusCode::BAD_REQUEST, "another browser");
+    let old = id_token("ola@example.com", json!({}));
+    assert_eq!(app.google_says(&cookie, &state, &old).await.0, StatusCode::BAD_REQUEST, "a token for the app");
+    let stranger = id_token("stranger@example.com", right);
+    assert_eq!(app.google_says(&cookie, &state, &stranger).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(app.google_says(&cookie, &format!("{state}A"), &token).await.0, StatusCode::BAD_REQUEST);
+    let grants: i64 = sqlx::query_scalar("SELECT count(*) FROM oauth_grants").fetch_one(&db).await.unwrap();
+    assert_eq!(grants, 0);
+
+    let code = app.code("ola@example.com").await;
+    let form =
+        [("grant_type", "authorization_code"), ("client_id", CHAT), ("code", &*code), ("redirect_uri", CHAT_BACK)];
+    let wrong = [form.as_slice(), &[("code_verifier", "wrong")]].concat();
+    assert_eq!(app.token(&wrong).await.1["error"], "invalid_grant");
+    let (status, tokens) = app.redeem(&code).await;
+    assert_eq!((status, &tokens["token_type"]), (StatusCode::OK, &json!("Bearer")));
+    let access = tokens["access_token"].as_str().unwrap();
+    app.tool(access, "journal_overview", json!({})).await.unwrap();
+    // A code that comes twice was stolen, so what it gave ends.
+    assert_eq!(app.redeem(&code).await.1["error"], "invalid_grant");
+    assert_eq!(app.mcp(access, "tools/list", json!({})).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test]
+async fn a_chats_access_is_renewed_and_ended(db: PgPool) {
+    let app = TestApp::new(db.clone());
+    let ola = app.sign_in("ola@example.com").await;
+    let (access, refresh) = app.connect("ola@example.com").await;
+
+    // It opens only /mcp, and nothing else opens /mcp.
+    for path in ["/v1/journal", "/v1/sync", "/v1/me", "/v1/me/connections"] {
+        assert_eq!(app.call(Method::GET, path, &access, Value::Null).await.0, StatusCode::UNAUTHORIZED, "{path}");
+    }
+    let key = app.post("/v1/me/agent-key", &ola, Value::Null).await["key"].as_str().unwrap().to_owned();
+    for other in [&ola, &key, &refresh] {
+        assert_eq!(app.mcp(other, "tools/list", json!({})).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    // Twice at once is fine; much later the same token means that someone else has it.
+    let renewed = app.renew(&refresh).await.1["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(app.renew(&refresh).await.0, StatusCode::OK);
+    app.tool(&renewed, "journal_overview", json!({})).await.unwrap();
+    sqlx::query("UPDATE oauth_tokens SET used_at = used_at - interval '2 minutes'").execute(&db).await.unwrap();
+    assert_eq!(app.renew(&refresh).await.1["error"], "invalid_grant");
+    assert_eq!(app.mcp(&renewed, "tools/list", json!({})).await.0, StatusCode::UNAUTHORIZED);
+
+    let (access, refresh) = app.connect("ola@example.com").await;
+    let chats = app.get("/v1/me/connections", &ola).await;
+    assert_eq!((chats.as_array().unwrap().len(), &chats[0]["name"]), (1, &json!("Chat <Test>")));
+    // Nobody else can end it, and the user can, at once.
+    let jan = app.sign_in("jan@example.com").await;
+    let path = format!("/v1/me/connections/{}", chats[0]["id"].as_str().unwrap());
+    app.call(Method::DELETE, &path, &jan, Value::Null).await;
+    app.tool(&access, "journal_overview", json!({})).await.unwrap();
+    assert_eq!(app.call(Method::DELETE, &path, &ola, Value::Null).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(app.mcp(&access, "tools/list", json!({})).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(app.renew(&refresh).await.1["error"], "invalid_grant");
+
+    // So does the chat itself, taking the user off the list, and time.
+    let (access, refresh) = app.connect("ola@example.com").await;
+    app.send(Method::POST, "/oauth/revoke", "", &[("token", &refresh)]).await;
+    assert_eq!(app.mcp(&access, "tools/list", json!({})).await.0, StatusCode::UNAUTHORIZED);
+    let (access, refresh) = app.connect("ola@example.com").await;
+    let without = TestApp { router: dreams_api::app(state(db.clone(), "jan@example.com")), db: db.clone() };
+    assert_eq!(without.mcp(&access, "tools/list", json!({})).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(without.renew(&refresh).await.1["error"], "invalid_grant");
+    sqlx::query("UPDATE oauth_tokens SET expires_at = now()").execute(&db).await.unwrap();
+    assert_eq!(app.mcp(&access, "tools/list", json!({})).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(app.get("/v1/me/connections", &ola).await, json!([]));
+}
+
+#[sqlx::test]
+async fn chats_of_both_protocols_see_the_tools(db: PgPool) {
+    let app = TestApp::new(db);
+    let (access, _) = app.connect("ola@example.com").await;
+    let hello =
+        json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } });
+    let (_, answer) = app.mcp(&access, "initialize", hello).await;
+    assert_eq!(answer["result"]["protocolVersion"], "2025-06-18");
+    assert!(answer["result"]["instructions"].as_str().unwrap().contains("Everything you add is a proposal"));
+    let (_, answer) = app.mcp(&access, "tools/list", json!({})).await;
+    let tools = answer["result"]["tools"].as_array().unwrap();
+    let writing: Vec<_> =
+        tools.iter().filter(|t| t["annotations"]["readOnlyHint"] != true).map(|t| &t["name"]).collect();
+    assert_eq!(writing, ["propose_additions", "propose_dreams", "report_idea_or_bug"]);
+
+    // Since 2026-07-28 there is no greeting; each request says all.
+    let meta = json!({ "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {}, "io.modelcontextprotocol/clientInfo": { "name": "t", "version": "1" } });
+    let request = Request::post("/mcp")
+        .header(header::HOST, "dreams.test")
+        .header(header::AUTHORIZATION, format!("Bearer {access}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "application/json, text/event-stream")
+        .header("MCP-Protocol-Version", "2026-07-28")
+        .header("Mcp-Method", "tools/call")
+        .header("Mcp-Name", "journal_overview")
+        .body(Body::from(
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "journal_overview", "arguments": {}, "_meta": meta } })
+            .to_string(),
+        ))
+        .unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let text = String::from_utf8(response.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(text.contains("nights_not_remembered"), "{text}");
+}
+
+#[sqlx::test]
+async fn a_chat_reads_and_proposes(db: PgPool) {
+    let app = TestApp::new(db);
+    let ola = app.sign_in("ola@example.com").await;
+    let jan = app.sign_in("jan@example.com").await;
+    let element = "00000000-0000-4000-8000-000000000011";
+    app.push(&jan, json!([dream(DREAM, 0, "Cudzy", "Rzeka Jana.")])).await;
+    app.push(
+        &ola,
+        json!([
+            dream(DREAM, 0, "Las", "Idę przez łąkę do rzeki."),
+            dream(OTHER, 0, "Dom", &"Długi sen. ".repeat(8000)),
+            record(element, 0, "element", json!({ "kind": "symbol", "name": "Rzeka" })),
+            record(
+                "00000000-0000-4000-8000-000000000012",
+                0,
+                "occurrence",
+                json!({ "dream_id": DREAM, "element_id": element })
+            ),
+            record(
+                "00000000-0000-4000-8000-000000000013",
+                0,
+                "check_in",
+                json!({ "day": "2026-12-30", "mood": "calm" })
+            ),
+        ]),
+    )
+    .await;
+    let (chat, _) = app.connect("ola@example.com").await;
+
+    let overview = app.tool(&chat, "journal_overview", json!({})).await.unwrap();
+    assert_eq!((&overview["dreams"], &overview["elements"][0]["dreams"]), (&json!(2), &json!(1)));
+    let found = app.tool(&chat, "search_dreams", json!({ "query": "LAKE rzek", "element": "rzeka" })).await.unwrap();
+    assert_eq!((&found["total"], &found["dreams"][0]["id"]), (&json!(1), &json!(DREAM)));
+    let none = app.tool(&chat, "search_dreams", json!({ "query": "Jana" })).await.unwrap();
+    assert_eq!(none["total"], 0, "another user's dreams are never found");
+    let page = app.tool(&chat, "search_dreams", json!({ "limit": 1, "to": "2026-12-30" })).await.unwrap();
+    assert_eq!((&page["total"], &page["more"]), (&json!(2), &json!(true)));
+    let read = app.tool(&chat, "read_dreams", json!({ "ids": [DREAM, OTHER, element] })).await.unwrap();
+    assert_eq!(read["dreams"][0]["original"], "Idę przez łąkę do rzeki.");
+    assert_eq!((&read["left_out"], &read["not_found"]), (&json!([OTHER]), &json!([element])));
+    let days = app.tool(&chat, "read_waking_days", json!({ "from": "2026-12-30" })).await.unwrap();
+    assert_eq!(days["check_ins"][0]["mood"], "calm");
+
+    let added = json!({ "proposals": [{ "dream_id": DREAM, "type": "element", "kind": "place", "name": "Łąka" }] });
+    assert_eq!(app.tool(&chat, "propose_additions", added).await.unwrap()["proposed"], 1);
+    let overview = app.tool(&chat, "journal_overview", json!({})).await.unwrap();
+    assert_eq!(overview["elements"].as_array().unwrap().len(), 1, "a proposal doesn't count yet");
+    let read = app.tool(&chat, "read_dreams", json!({ "ids": [DREAM] })).await.unwrap();
+    assert_eq!(read["dreams"][0]["elements"][1]["proposed"], true);
+
+    let new = json!({ "dreams": [{ "source": "Rozmowa", "external_id": "2026-12-29/1", "kind": "dream",
+        "day": "2026-12-29", "day_certain": true, "original": "Lecę nad miastem." }] });
+    assert_eq!(app.tool(&chat, "propose_dreams", new).await.unwrap()["summary"]["proposed"], 1);
+    let waiting = app.tool(&chat, "list_proposed_dreams", json!({})).await.unwrap();
+    assert_eq!(
+        (&waiting["counts"]["total"]["waiting"], &waiting["page"]["items"][0]["source"]),
+        (&json!(1), &json!("Rozmowa"))
+    );
+
+    // Mistakes are told, and deciding is not there at all.
+    assert!(app.tool(&chat, "read_dreams", json!({ "ids": [] })).await.is_err());
+    assert!(app.tool(&chat, "read_dreams", json!({ "ids": ["x"] })).await.is_err());
+    assert!(app.tool(&chat, "search_reports", json!({})).await.unwrap_err().contains("unavailable"));
+    let (_, answer) = app.mcp(&chat, "tools/call", json!({ "name": "decide", "arguments": {} })).await;
+    assert!(answer["error"].is_object(), "{answer}");
 }

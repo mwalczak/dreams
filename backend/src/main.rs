@@ -3,15 +3,18 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 
 use dreams_api::{
-    AppState, MIGRATOR, auth::AllowedEmails, config::Config, google::GoogleAuth, pmo::Pmo, ratelimit::RateLimiter,
-    sealed::Sealer,
+    AppState, MIGRATOR, auth::AllowedEmails, config::Config, google::GoogleAuth, oauth::Clients, pmo::Pmo,
+    ratelimit::RateLimiter, sealed::Sealer,
 };
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info"))
+        // Its messages can quote what a chat sent, which is from the journal.
+        .add_directive("rmcp=off".parse()?);
     tracing_subscriber::fmt().with_env_filter(filter).init();
     let config = Config::from_env()?;
     let db = PgPoolOptions::new()
@@ -44,6 +47,7 @@ async fn main() -> Result<()> {
             }
         },
         pmo,
+        clients: Arc::new(Clients::new()?),
     };
     if state.google.is_none() || state.allowed.is_empty() {
         tracing::warn!("GOOGLE_CLIENT_ID or ALLOWED_EMAILS is not set; nobody can sign in");

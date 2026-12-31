@@ -9,7 +9,7 @@ Wdrożenie i kopie zapasowe opisuje [serwer.md](serwer.md).
 - Żaden tekst nie ginie przy konflikcie.
 - Każdy rekord należy do jednej osoby i serwer sprawdza to przy każdym zapytaniu.
 - Bez zalogowania serwer nie wydaje niczego z dziennika. Publiczne są tylko stan serwera, identyfikator klienta Google, samo
-  logowanie i instrukcja dla agenta.
+  logowanie (także czatów, `/oauth`) i instrukcja dla agenta.
 
 ## Co ma każdy rekord (`Stamp`)
 
@@ -55,6 +55,8 @@ skrót tokenu sesji. Różnica: wpuszczane są wyłącznie adresy z listy `ALLOW
 zapytaniu, więc usunięcie z niej kończy też trwające sesje i dostęp agenta.
 
 ## Klucz i instrukcja dla agenta
+
+ChatGPT i Claude łączą się inaczej, bez klucza: [mcp.md](mcp.md).
 
 Każda osoba może mieć jeden klucz dla własnego agenta AI, oglądany i resetowany w *Ja → Ustawienia → Agent AI* razem z gotowym
 promptem (`data/AgentPrompt.kt`).

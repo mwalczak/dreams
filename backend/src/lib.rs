@@ -1,10 +1,12 @@
 pub mod alike;
 pub mod auth;
+mod browse;
 pub mod config;
 pub mod error;
 mod extract;
 pub mod google;
 mod http;
+pub mod oauth;
 pub mod pmo;
 pub mod ratelimit;
 pub mod records;
@@ -34,4 +36,6 @@ pub struct AppState {
     pub sealer: sealed::Sealer,
     /// Where reports go; `None` when `PMO_API_URL` or `PMO_API_KEY` is not set.
     pub pmo: Option<Arc<pmo::Pmo>>,
+    /// The chats that may ask a user for access to their journal.
+    pub clients: Arc<oauth::Clients>,
 }

@@ -34,6 +34,10 @@ data class Pulled(val records: List<WireRecord>, val more: Boolean)
 @Serializable
 data class AgentKey(val key: String? = null)
 
+/** A chat (ChatGPT, Claude) that can read the journal. */
+@Serializable
+data class Chat(val id: String, val name: String, val connectedAt: String)
+
 /** Calls of the API; all but the first two need the token of a session. */
 class Api(private val url: String) {
     @Serializable private class Config(val googleClientId: String? = null)
@@ -59,6 +63,10 @@ class Api(private val url: String) {
     suspend fun agentKey(token: String): String? = wire.decodeFromString<AgentKey>(call("GET", "/v1/me/agent-key", token)).key
     /** Makes a new one; the one before stops working. */
     suspend fun resetAgentKey(token: String): String? = wire.decodeFromString<AgentKey>(call("POST", "/v1/me/agent-key", token)).key
+
+    suspend fun chats(token: String): List<Chat> = wire.decodeFromString(call("GET", "/v1/me/connections", token))
+    /** Ends the chat's access at once. */
+    suspend fun disconnect(token: String, id: String) { call("DELETE", "/v1/me/connections/$id", token) }
 
     /** How many whole dreams from the user's agent wait for a decision. */
     suspend fun proposedCount(token: String): Int = wire.decodeFromString<Report>(call("GET", "/v1/dream-proposals/report", token)).total.waiting
