@@ -4,7 +4,7 @@
 //! their access at once. The app gets a session by signing in with Google and sends it as `Authorization: Bearer`.
 //!
 //! A user can also make one key for their own AI agent, sent the same way. It reads that user's journal and proposes
-//! additions to it; it can't write the journal itself, nor see or reset the key.
+//! additions to it, and reports ideas and bugs of the app; it can't write the journal itself, nor see or reset the key.
 use axum::{
     extract::FromRequestParts,
     http::{header, request::Parts},
@@ -131,7 +131,7 @@ pub async fn reset_agent_key(db: &mut PgConnection, sealer: &Sealer, user_id: Uu
 #[derive(sqlx::FromRow)]
 pub struct Principal {
     pub id: Uuid,
-    email: String,
+    pub email: String,
     /// The session, or the agent key when `is_agent`.
     credential_id: Uuid,
     is_agent: bool,

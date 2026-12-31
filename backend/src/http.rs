@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 
-/// A client for calling Google: 10 seconds per request.
+/// A client for calling Google and PMO: 10 seconds per request.
 pub fn client() -> anyhow::Result<reqwest::Client> {
     // The same TLS stack as the database: rustls with ring, no OpenSSL.
     #[allow(deprecated)]

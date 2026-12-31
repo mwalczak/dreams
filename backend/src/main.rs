@@ -3,7 +3,8 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 
 use dreams_api::{
-    AppState, MIGRATOR, auth::AllowedEmails, config::Config, google::GoogleAuth, ratelimit::RateLimiter, sealed::Sealer,
+    AppState, MIGRATOR, auth::AllowedEmails, config::Config, google::GoogleAuth, pmo::Pmo, ratelimit::RateLimiter,
+    sealed::Sealer,
 };
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
@@ -19,6 +20,16 @@ async fn main() -> Result<()> {
         .await
         .context("connecting to the database")?;
     MIGRATOR.run(&db).await?;
+    let pmo = match (config.pmo_api_url, config.pmo_api_key) {
+        (Some(url), Some(key)) => Some(Arc::new(Pmo::new(url, key, config.pmo_project)?)),
+        _ => {
+            tracing::warn!("PMO_API_URL or PMO_API_KEY is not set; reporting ideas and bugs is unavailable");
+            None
+        }
+    };
+    if let Some(pmo) = pmo.clone() {
+        tokio::spawn(async move { pmo.log_connection().await });
+    }
     let state = AppState {
         db,
         public_url: config.public_url,
@@ -32,6 +43,7 @@ async fn main() -> Result<()> {
                 Sealer::new(rand::random())
             }
         },
+        pmo,
     };
     if state.google.is_none() || state.allowed.is_empty() {
         tracing::warn!("GOOGLE_CLIENT_ID or ALLOWED_EMAILS is not set; nobody can sign in");

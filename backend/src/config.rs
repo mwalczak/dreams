@@ -11,6 +11,11 @@ pub struct Config {
     /// 64 hex characters for encrypting agent keys. Without it a random one is used, and a key can't be shown after a
     /// restart.
     pub key_secret: Option<String>,
+    /// PMO, the issue tracker that ideas and bugs go to; without its URL and key, reporting is unavailable.
+    pub pmo_api_url: Option<String>,
+    pub pmo_api_key: Option<String>,
+    /// The project's key in PMO.
+    pub pmo_project: String,
     pub rate_limit_per_minute: u32,
 }
 
@@ -23,6 +28,9 @@ impl Config {
             google_client_id: var("GOOGLE_CLIENT_ID"),
             allowed_emails: var("ALLOWED_EMAILS").unwrap_or_default(),
             key_secret: var("KEY_SECRET"),
+            pmo_api_url: var("PMO_API_URL"),
+            pmo_api_key: var("PMO_API_KEY"),
+            pmo_project: var("PMO_PROJECT").unwrap_or_else(|| "DREAMS".to_owned()),
             rate_limit_per_minute: var("RATE_LIMIT_PER_MINUTE")
                 .map(|v| v.parse())
                 .transpose()

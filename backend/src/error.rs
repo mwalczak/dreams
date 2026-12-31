@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    extract::rejection::{JsonRejection, QueryRejection},
+    extract::rejection::{JsonRejection, PathRejection, QueryRejection},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
@@ -15,7 +15,12 @@ pub enum ApiError {
     /// A Google ID token was refused.
     InvalidCredential(String),
     Forbidden(String),
+    NotFound(String),
     Conflict(String),
+    /// PMO refused a report; says why.
+    ReportRejected(String),
+    /// Ideas and bugs can't be reported now: PMO is not configured or does not answer.
+    ReportsUnavailable,
     /// Seconds until the caller may call again.
     TooManyRequests(u64),
     /// A feature that is not configured on this server.
@@ -41,6 +46,13 @@ impl IntoResponse for ApiError {
             ),
             Self::InvalidCredential(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m),
             Self::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", m),
+            Self::NotFound(m) => (StatusCode::NOT_FOUND, "not_found", m),
+            Self::ReportRejected(m) => (StatusCode::UNPROCESSABLE_ENTITY, "report_rejected", m),
+            Self::ReportsUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "reports_unavailable",
+                "reporting ideas and bugs is unavailable; try again later".to_owned(),
+            ),
             Self::Conflict(m) => (StatusCode::CONFLICT, "conflict", m),
             Self::TooManyRequests(secs) => {
                 let body =
@@ -67,6 +79,12 @@ impl From<sqlx::Error> for ApiError {
 
 impl From<JsonRejection> for ApiError {
     fn from(r: JsonRejection) -> Self {
+        Self::BadRequest(r.body_text())
+    }
+}
+
+impl From<PathRejection> for ApiError {
+    fn from(r: PathRejection) -> Self {
         Self::BadRequest(r.body_text())
     }
 }

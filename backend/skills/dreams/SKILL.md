@@ -61,7 +61,20 @@ many are `proposed` and how many were `already_there`.
 
 You can't add dreams, change or delete anything: the user does that in the app.
 
+## Ideas and bugs of the app
+
+Only when the user asks you to report one:
+
+1. `GET /v1/reports/options` gives the types and platforms to choose from.
+2. `GET /v1/reports?q=…` looks for the same report. `GET /v1/reports/{key}/comments` gives the answers to one.
+3. Show the user the text and wait for their yes. Then `POST /v1/reports` as a form (`multipart/form-data`) with `type`, `title`
+   (3 to 200 characters), and if needed `description`, `platform` and, after them, up to 3 `files` (images or videos).
+
+A report leaves the journal: it goes to the app's issue tracker with the user's name and e-mail address, and other users can
+read it. **Never put anything from the journal in it**, also not as an example.
+
 ## Errors
 
 They come as `{ "error": "…", "message": "…" }`. With `401` the key is wrong or was reset: ask the user for the current one from
-*Ja → Ustawienia → Agent AI*. With `429` wait as long as `Retry-After` says.
+*Ja → Ustawienia → Agent AI*. With `503` and `reports_unavailable`, reporting does not work now; the journal does. With `429`
+wait as long as `Retry-After` says.

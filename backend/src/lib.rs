@@ -4,6 +4,7 @@ pub mod error;
 mod extract;
 pub mod google;
 mod http;
+pub mod pmo;
 pub mod ratelimit;
 pub mod records;
 mod routes;
@@ -30,4 +31,6 @@ pub struct AppState {
     pub google: Option<Arc<google::GoogleAuth>>,
     /// Encrypts agent keys, so people can see theirs again (`KEY_SECRET`).
     pub sealer: sealed::Sealer,
+    /// Where reports go; `None` when `PMO_API_URL` or `PMO_API_KEY` is not set.
+    pub pmo: Option<Arc<pmo::Pmo>>,
 }

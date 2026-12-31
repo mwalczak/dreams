@@ -1,5 +1,6 @@
 mod agent;
 mod auth;
+mod reports;
 mod sync;
 
 use axum::{
@@ -35,6 +36,9 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/sync", get(sync::pull).post(sync::push).layer(DefaultBodyLimit::max(sync::MAX_SYNC)))
         .route("/v1/journal", get(agent::journal))
         .route("/v1/proposals", post(agent::propose))
+        .route("/v1/reports/options", get(reports::options))
+        .route("/v1/reports", get(reports::list).post(reports::create).layer(DefaultBodyLimit::max(reports::MAX_BODY)))
+        .route("/v1/reports/{key}/comments", get(reports::comments))
         // Clients that know it never send a key without encryption, and nothing private stays in a cache on the way.
         .layer(fixed(header::STRICT_TRANSPORT_SECURITY, "max-age=31536000"))
         .layer(fixed(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))

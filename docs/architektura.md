@@ -52,4 +52,6 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
   aplikacja to mówi i niczego nie usuwa. Jawna baza z pierwszego prototypu jest przenoszona przy starcie.
 - **Internet tylko do własnego API** i dopiero po zalogowaniu. Bez systemowej kopii w chmurze.
 - **Powiązania z podaniem powodu.** Podobne sny pokazują, co mają wspólnego; aplikacja nie ocenia, co to znaczy.
+- **Zgłoszenia przez API** (`backend/src/pmo.rs`) trafiają do PMO z imieniem i adresem zgłaszającej osoby, bez niczego z
+  dziennika. Mogą je wysyłać aplikacja i agent, a czytać wszyscy, którzy mają dostęp do serwera.
 - **Bez blokady PIN-em czy odciskiem palca** (decyzja z 31.12.2026): dostępu pilnuje logowanie.
