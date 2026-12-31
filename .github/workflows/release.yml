@@ -34,12 +34,12 @@ jobs:
           ref: ${{ env.SHA }}
           fetch-depth: 0
 
-      # A change of the API alone needs no new app.
+      # A change of the API alone needs no new app. Paths are from the android directory, where this runs.
       - name: Check whether the app has changed
         id: changed
         run: |
           last=$(git tag --list 'build-*' --sort=-creatordate | head -n 1)
-          if [ -n "$last" ] && git diff --quiet "$last" HEAD -- android; then
+          if [ -n "$last" ] && git diff --quiet "$last" HEAD -- .; then
             echo "The app is as in $last"
           else
             echo "release=true" >> "$GITHUB_OUTPUT"
