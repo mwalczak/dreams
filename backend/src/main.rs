@@ -46,6 +46,7 @@ async fn shutdown() {
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal handler");
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {},
-        _ = term.recv() => {},
+        // In a deploy requests still come here for a moment, until Traefik knows that this one is going away.
+        _ = term.recv() => tokio::time::sleep(std::time::Duration::from_secs(5)).await,
     }
 }
