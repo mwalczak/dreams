@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{agent, dreams, oauth::SCOPE, reports};
+use super::{agent, dreams, oauth::SCOPE, report_files, reports};
 use crate::{
     AppState,
     auth::Principal,
@@ -143,6 +143,8 @@ impl Server {
             "search_reports" => self.reports(user, given).await,
             "read_report_comments" => self.report_comments(user, given).await,
             "report_idea_or_bug" => self.report(&user, given).await,
+            "attach_to_report" => self.attach(&user, given).await,
+            "file_upload_address" => self.upload_address(&user, given).await,
             _ => return None,
         })
     }
@@ -197,6 +199,15 @@ impl Server {
     async fn report(&self, user: &Principal, given: Value) -> ApiResult<String> {
         told(&reports::send(&self.0, user, &read(given)?).await?)
     }
+
+    async fn attach(&self, user: &Principal, given: Value) -> ApiResult<String> {
+        told(&report_files::from_chat(&self.0, user, &read(given)?).await?)
+    }
+
+    async fn upload_address(&self, user: &Principal, given: Value) -> ApiResult<String> {
+        let ReportKey { key } = read(given)?;
+        told(&report_files::address(&self.0, user, &key).await?)
+    }
 }
 
 /// What a tool does, for the chat to decide whether to ask the user first.
@@ -222,6 +233,30 @@ fn tool(name: &'static str, title: &str, does: Does, description: &'static str, 
         .with_title(title)
         .with_annotations(hints)
         .with_meta(MetaObject(object(access)))
+}
+
+/// ChatGPT puts the files of the conversation in the fields named in `openai/fileParams`, and wants their schema exactly like
+/// this: https://developers.openai.com/apps-sdk/reference
+fn attach_tool() -> Tool {
+    let text = json!({ "type": "string" });
+    let file = json!({
+        "type": "object",
+        "properties": { "download_url": text, "file_id": text, "mime_type": text, "file_name": text },
+        "required": ["download_url", "file_id"],
+    });
+    let mut tool = tool(
+        "attach_to_report",
+        "Dołącz zdjęcia lub filmy do zgłoszenia",
+        Does::Report,
+        "Adds pictures and videos that the user gave in this conversation to a report. Only for ChatGPT, which fills in `files` from the conversation; never write an address there yourself. In another chat, or when a file is in `not_attached`, use file_upload_address. The files leave the journal like the report does, and other users can see them: look at them first, and if a dream or anything else private is visible, tell the user and wait for their yes.",
+        json!({
+            "key": { "type": "string", "description": "The report's key, from report_idea_or_bug or search_reports" },
+            "files": { "type": "array", "minItems": 1, "maxItems": reports::MAX_FILES, "items": file, "description": "PNG, JPEG, GIF, WebP, HEIC, AVIF, MP4, MOV or WebM, up to 50 MB each" },
+        }),
+        json!(["key", "files"]),
+    );
+    tool.meta.get_or_insert_default().0.insert("openai/fileParams".to_owned(), json!(["files"]));
+    tool
 }
 
 fn tools() -> Vec<Tool> {
@@ -392,7 +427,7 @@ fn tools() -> Vec<Tool> {
             "report_idea_or_bug",
             "Zgłoś pomysł lub błąd",
             Does::Report,
-            "Reports an idea for the app or a bug of it, only when the user asks. It leaves the journal: it goes to the app's issue tracker with the user's name and e-mail address, and other users can read it. Never put anything from the journal in it, also not as an example. Show the user the text first and wait for their yes.",
+            "Reports an idea for the app or a bug of it, only when the user asks. It leaves the journal: it goes to the app's issue tracker with the user's name and e-mail address, and other users can read it. Never put anything from the journal in it, also not as an example. Show the user the text first and wait for their yes. The answer has the report's `key`; pictures and videos are added to it afterwards, with attach_to_report or file_upload_address.",
             json!({
                 "type": text("The id of a type from the options in search_reports"),
                 "title": { "type": "string", "minLength": 3, "maxLength": 200 },
@@ -400,6 +435,15 @@ fn tools() -> Vec<Tool> {
                 "platform": text("The id of a platform from the same options"),
             }),
             json!(["type", "title"]),
+        ),
+        attach_tool(),
+        tool(
+            "file_upload_address",
+            "Adres do wysłania plików",
+            Does::Report,
+            "An address that takes pictures and videos for one report for 15 minutes. Use it when attach_to_report can't be used or didn't get the files. If you can run programs and have the file, send it yourself: `curl -F files=@picture.png ADDRESS`. If you can't, or that fails, give the user the address as a link: it opens a page where they choose the files. Whoever has the address can add files to the report, so give it to nobody else.",
+            json!({ "key": text("The report's key, from report_idea_or_bug or search_reports") }),
+            json!(["key"]),
         ),
     ]
 }

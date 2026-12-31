@@ -783,6 +783,87 @@ async fn reports_are_sent_as_the_signed_in_user(db: PgPool) {
     assert!(pmo.take_calls()[0].1.contains("ola@example.com"));
 }
 
+/// Sends one file as a form, the way curl or, with `accept`, a browser does.
+async fn send_file(app: &TestApp, path: &str, accept: &str, name: &str, content: &str) -> (StatusCode, String) {
+    let body = format!(
+        "--XX\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{name}\"\r\n\
+         Content-Type: application/octet-stream\r\n\r\n{content}\r\n--XX--\r\n"
+    );
+    let request = Request::post(path)
+        .header(header::ACCEPT, accept)
+        .header(header::CONTENT_TYPE, "multipart/form-data; boundary=XX")
+        .body(Body::from(body))
+        .unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
+#[sqlx::test]
+async fn a_chat_adds_files_to_a_report(db: PgPool) {
+    let pmo = FakePmo::default();
+    let app = TestApp::with_pmo(db.clone(), Some(pmo.start().await));
+    let (chat, _) = app.connect("ola@example.com").await;
+
+    // ChatGPT finds the field for files by this.
+    let (_, answer) = app.mcp(&chat, "tools/list", json!({})).await;
+    let tools = answer["result"]["tools"].as_array().unwrap();
+    let attach = tools.iter().find(|t| t["name"] == "attach_to_report").unwrap();
+    assert_eq!(attach["_meta"]["openai/fileParams"], json!(["files"]));
+    assert!(attach["_meta"]["securitySchemes"].is_array());
+
+    // Nothing is fetched from elsewhere, and a chat that gave no file learns what to do.
+    pmo.take_calls();
+    let files = json!([
+        { "download_url": "https://evil.example/a.png", "file_id": "file_1", "file_name": "a.png" },
+        "chat_upload",
+    ]);
+    let told = app.tool(&chat, "attach_to_report", json!({ "key": "dreams-12", "files": files })).await.unwrap();
+    assert_eq!((&told["attached"], told["not_attached"].as_array().unwrap().len()), (&json!([]), 2));
+    assert!(told["not_attached"][1]["why"].as_str().unwrap().contains("file_upload_address"));
+    for files in [json!([]), json!("chat_upload"), Value::Null] {
+        let error =
+            app.tool(&chat, "attach_to_report", json!({ "key": "DREAMS-12", "files": files })).await.unwrap_err();
+        assert!(error.contains("file_upload_address"));
+    }
+    assert!(!pmo.take_calls().iter().any(|(call, _)| call.starts_with("POST")));
+
+    let told = app.tool(&chat, "file_upload_address", json!({ "key": "dreams-12" })).await.unwrap();
+    let path = told["address"].as_str().unwrap().strip_prefix("https://dreams.test").unwrap();
+    pmo.take_calls();
+    let (status, answer) = send_file(&app, path, "*/*", "a.mp4", "a video").await;
+    assert_eq!((status, &*answer), (StatusCode::OK, r#"{"attached":["a.mp4"],"not_attached":[]}"#));
+    let calls = pmo.take_calls();
+    assert_eq!(calls[0].0, "POST /v1/issues/DREAMS-12/attachments");
+    assert!(calls[0].1.contains("a.mp4") && calls[0].1.contains("a video"));
+    let (status, answer) = send_file(&app, path, "*/*", "b.png", "not really an image").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(answer.contains("not an image"));
+
+    // The same address is a page for the user.
+    let request = Request::get(path).header(header::ACCEPT, "text/html").body(Body::empty()).unwrap();
+    let response = app.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(
+        (response.status(), &response.headers()[header::X_FRAME_OPTIONS]),
+        (StatusCode::OK, &"DENY".parse().unwrap())
+    );
+    let (status, answer) = send_file(&app, path, "text/html", "<b>.png", "a picture").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(answer.contains("Dodano do zgłoszenia DREAMS-12") && answer.contains("&lt;b&gt;.png"));
+
+    // A changed address opens nothing, nor does a good one of somebody taken off the list.
+    pmo.take_calls();
+    let (status, _) = send_file(&app, &format!("{path}A"), "*/*", "a.png", "a picture").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let without = AppState { pmo: Some(Arc::new(pmo.start().await)), ..state(db.clone(), "jan@example.com") };
+    let without = TestApp { router: dreams_api::app(without), db };
+    assert_eq!(send_file(&without, path, "*/*", "a.png", "a picture").await.0, StatusCode::NOT_FOUND);
+    assert!(pmo.take_calls().is_empty());
+    let other = app.tool(&chat, "file_upload_address", json!({ "key": "GARDEN-1" })).await;
+    assert_eq!(other.unwrap_err(), "there is no such report");
+}
+
 #[sqlx::test]
 async fn reports_fail_softly(db: PgPool) {
     let pmo = FakePmo::default();
@@ -1095,7 +1176,10 @@ async fn chats_of_both_protocols_see_the_tools(db: PgPool) {
     let tools = answer["result"]["tools"].as_array().unwrap();
     let writing: Vec<_> =
         tools.iter().filter(|t| t["annotations"]["readOnlyHint"] != true).map(|t| &t["name"]).collect();
-    assert_eq!(writing, ["propose_additions", "propose_dreams", "report_idea_or_bug"]);
+    assert_eq!(
+        writing,
+        ["propose_additions", "propose_dreams", "report_idea_or_bug", "attach_to_report", "file_upload_address"]
+    );
 
     // Since 2026-07-28 there is no greeting; each request says all.
     let meta = json!({ "io.modelcontextprotocol/protocolVersion": "2026-07-28",

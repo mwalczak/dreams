@@ -225,7 +225,7 @@ fn question(state: &AppState, issuer: &str, client: &Client, pending: &Pending) 
 <ul>
 <li><strong>Przeczyta Twoje zapisy:</strong> sny, notatki, emocje, samopoczucie i&nbsp;symbole. To, co przeczyta, trafi do dostawcy tego czatu, na zasadach Twojego konta u&nbsp;niego.</li>
 <li><strong>Może dodawać propozycje.</strong> Każda czeka w&nbsp;aplikacji, aż ją przyjmiesz albo odrzucisz. Twoich zapisów nie zmieni ani nie usunie.</li>
-<li><strong>Może zgłosić pomysł lub błąd aplikacji</strong> w&nbsp;Twoim imieniu, z&nbsp;Twoim adresem e-mail.</li>
+<li><strong>Może zgłosić pomysł lub błąd aplikacji</strong> w&nbsp;Twoim imieniu, z&nbsp;Twoim adresem e-mail i&nbsp;plikami, które do tego dasz.</li>
 </ul>
 <p>{place}</p>
 <form method="post" action="/oauth/consent"><input type="hidden" name="request" value="{request}">
@@ -400,7 +400,7 @@ pub async fn disconnect(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
@@ -412,9 +412,9 @@ body{margin:0;background:var(--back);color:var(--text);font:1.0625rem/1.55 syste
 main{max-width:34rem;margin:0 auto;padding:2.5rem 1.25rem}
 h1{font:600 1.6rem/1.3 Georgia,serif}ul{padding-left:1.2rem}li{margin:.7rem 0}a{color:inherit}
 button{width:100%;min-height:3.25rem;border:0;border-radius:1rem;background:var(--button);color:var(--on);font:inherit;font-weight:600;cursor:pointer}
-form+p{text-align:center}";
+form+p{text-align:center}input[type=file]{width:100%;margin:1rem 0 1.5rem;font:inherit}";
 
-fn page(status: StatusCode, title: &str, body: &str) -> Response {
+pub fn page(status: StatusCode, title: &str, body: &str) -> Response {
     let html = format!(
         r#"<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>{title} · Atlas Wnętrza</title><style>{STYLE}</style></head><body><main>{body}</main></body></html>"#
     );

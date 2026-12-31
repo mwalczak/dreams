@@ -3,6 +3,7 @@ mod auth;
 mod dreams;
 mod mcp;
 mod oauth;
+mod report_files;
 mod reports;
 mod sync;
 
@@ -17,8 +18,8 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::AppState;
 
-/// These work without signing in: the health check, how to sign in, and signing in (also for chats, `/oauth`). None of them
-/// tells anything about anyone's journal. Every other one takes a `SignedInUser` or a `Principal`.
+/// These work without signing in: the health check, how to sign in, signing in (also for chats, `/oauth`), and adding
+/// files to a report at an address that a chat got for its user. None of them tells anything about anyone's journal. Every other one takes a `SignedInUser` or a `Principal`.
 pub fn app(state: AppState) -> Router {
     let fixed = |name, value| SetResponseHeaderLayer::overriding(name, HeaderValue::from_static(value));
     Router::new()
@@ -36,6 +37,7 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/reports/options", get(reports::options))
         .route("/v1/reports", get(reports::list).post(reports::create).layer(DefaultBodyLimit::max(reports::MAX_BODY)))
         .route("/v1/reports/{key}/comments", get(reports::comments))
+        .merge(report_files::routes())
         .merge(oauth::routes())
         .merge(mcp::routes(&state))
         // Clients that know it never send a token without encryption, and nothing private stays in a cache on the way.

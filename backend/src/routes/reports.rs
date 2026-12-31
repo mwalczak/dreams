@@ -7,6 +7,7 @@ use axum::{
     http::StatusCode,
 };
 use chrono::{DateTime, Utc};
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -18,8 +19,8 @@ use crate::{
     pmo::{Choice, NewReport, Pmo, PmoError, Report, ReportPage},
 };
 
-const MAX_FILES: usize = 3;
-const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
+pub const MAX_FILES: usize = 3;
+pub const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
 /// The files and some room for the texts.
 pub const MAX_BODY: usize = 160 * 1024 * 1024;
 /// The largest text field: a description of 5000 characters fits.
@@ -43,7 +44,7 @@ fn text(field: &str, s: &str, max: usize) -> ApiResult<String> {
     }
 }
 
-fn pmo(state: &AppState) -> ApiResult<&Arc<Pmo>> {
+pub fn pmo(state: &AppState) -> ApiResult<&Arc<Pmo>> {
     state.pmo.as_ref().ok_or(ApiError::ReportsUnavailable)
 }
 
@@ -167,7 +168,9 @@ pub async fn create(
             created.failed_files.push(name);
             continue;
         }
-        if let Err(e) = pmo.attach(&created.report.key, name.clone(), field, MAX_FILE_BYTES).await {
+        if let Err(e) =
+            pmo.attach(&created.report.key, name.clone(), field.map_err(|e| e.body_text()), MAX_FILE_BYTES).await
+        {
             let reason = match e {
                 PmoError::Unavailable(e) => format!("{e:#}"),
                 _ => "refused".to_owned(),
@@ -183,7 +186,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(created)))
 }
 
-/// The texts of a report. A chat sends just these; the app also files.
+/// The texts of a report. A chat sends just these, and files later (`report_files.rs`); the app sends both at once.
 #[derive(Default, Deserialize)]
 pub struct Fields {
     #[serde(rename = "type")]

@@ -7,9 +7,9 @@ use std::{
 };
 
 use anyhow::anyhow;
-use axum::extract::multipart::Field;
+use axum::body::Bytes;
 use chrono::{DateTime, Utc};
-use futures_util::stream;
+use futures_util::{Stream, StreamExt, stream};
 use reqwest::{
     Body, Method, RequestBuilder, StatusCode,
     multipart::{Form, Part},
@@ -114,6 +114,16 @@ impl From<PmoError> for ApiError {
 
 type PmoResult<T> = Result<T, PmoError>;
 
+/// The key of a report as PMO writes it, if it can be one of this project.
+fn own_key(project: &Project, key: &str) -> PmoResult<String> {
+    let number: u32 = key
+        .rsplit_once('-')
+        .filter(|(p, _)| p.eq_ignore_ascii_case(&project.key))
+        .and_then(|(_, n)| n.parse().ok())
+        .ok_or(PmoError::NotFound)?;
+    Ok(format!("{}-{number}", project.key))
+}
+
 pub struct Pmo {
     http: reqwest::Client,
     url: String,
@@ -178,13 +188,16 @@ impl Pmo {
 
     /// Public comments on a report, oldest first.
     pub async fn comments(&self, key: &str) -> PmoResult<Vec<Comment>> {
+        let key = own_key(&self.project().await?, key)?;
+        self.send(self.request(Method::GET, &format!("/v1/issues/{key}/comments"))).await
+    }
+
+    /// One report, if it is of a type that users can report.
+    pub async fn find(&self, key: &str) -> PmoResult<Report> {
         let project = self.project().await?;
-        let number: u32 = key
-            .rsplit_once('-')
-            .filter(|(p, _)| p.eq_ignore_ascii_case(&project.key))
-            .and_then(|(_, n)| n.parse().ok())
-            .ok_or(PmoError::NotFound)?;
-        self.send(self.request(Method::GET, &format!("/v1/issues/{}-{number}/comments", project.key))).await
+        let key = own_key(&project, key)?;
+        let report: Report = self.send(self.request(Method::GET, &format!("/v1/issues/{key}"))).await?;
+        if project.issue_types.iter().any(|t| t.id == report.issue_type) { Ok(report) } else { Err(PmoError::NotFound) }
     }
 
     pub async fn report(&self, project: &Project, report: NewReport<'_>) -> PmoResult<Report> {
@@ -198,9 +211,16 @@ impl Pmo {
         self.send(self.request(Method::POST, &format!("/v1/projects/{}/issues", project.key)).json(&body)).await
     }
 
-    /// Attaches an uploaded file to a report, passing it on as it arrives, so it never has to fit in memory.
-    pub async fn attach(&self, key: &str, filename: String, mut field: Field<'_>, max_bytes: usize) -> PmoResult<()> {
-        let (tx, rx) = mpsc::channel::<io::Result<axum::body::Bytes>>(2);
+    /// Attaches a file to a report, passing it on as it arrives, so it never has to fit in memory. An error in `chunks` says
+    /// why the rest will not come.
+    pub async fn attach(
+        &self,
+        key: &str,
+        filename: String,
+        chunks: impl Stream<Item = Result<Bytes, String>>,
+        max_bytes: usize,
+    ) -> PmoResult<()> {
+        let (tx, rx) = mpsc::channel::<io::Result<Bytes>>(2);
         let body = Body::wrap_stream(stream::unfold(rx, |mut rx| async { rx.recv().await.map(|chunk| (chunk, rx)) }));
         let form = Form::new().part("file", Part::stream(body).file_name(filename));
         let request = self
@@ -209,15 +229,16 @@ impl Pmo {
             .multipart(form);
         let upload = self.send::<serde_json::Value>(request);
         let pass_on = async move {
+            let mut chunks = std::pin::pin!(chunks);
             let mut size = 0;
             loop {
-                let chunk = match field.chunk().await {
-                    Ok(Some(chunk)) => chunk,
-                    Ok(None) => return Ok(()),
-                    Err(e) => {
+                let chunk = match chunks.next().await {
+                    Some(Ok(chunk)) => chunk,
+                    None => return Ok(()),
+                    Some(Err(why)) => {
                         // Breaks the request off, so PMO doesn't keep half a file.
                         let _ = tx.send(Err(io::Error::other("the upload broke off"))).await;
-                        return Err(PmoError::Rejected(e.body_text()));
+                        return Err(PmoError::Rejected(why));
                     }
                 };
                 size += chunk.len();

@@ -16,6 +16,14 @@ pub fn client_without_redirects() -> anyhow::Result<reqwest::Client> {
         .context("building the HTTP client")
 }
 
+/// A client for fetching the files that a chat gives, which goes only where `may` lets it. Each request sets its own time.
+pub fn client_for_files(may: fn(&reqwest::Url) -> bool) -> anyhow::Result<reqwest::Client> {
+    let policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() <= 3 && may(attempt.url()) { attempt.follow() } else { attempt.stop() }
+    });
+    builder().connect_timeout(Duration::from_secs(5)).redirect(policy).build().context("building the HTTP client")
+}
+
 fn builder() -> reqwest::ClientBuilder {
     // The same TLS stack as the database: rustls with ring, no OpenSSL.
     #[allow(deprecated)]

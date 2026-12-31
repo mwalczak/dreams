@@ -22,9 +22,23 @@ W Claude Code: `claude mcp add --transport http atlas https://dreams-api.walczak
 | `propose_additions` | Proponuje wersję poprawioną, interpretację, emocję, symbol |
 | `propose_dreams`, `list_proposed_dreams` | Proponuje całe nowe sny i sprawdza, co się z nimi stało |
 | `search_reports`, `read_report_comments`, `report_idea_or_bug` | Zgłoszenia pomysłów i błędów aplikacji |
+| `attach_to_report`, `file_upload_address` | Zdjęcia i filmy do zgłoszenia |
 
 Propozycje czekają w aplikacji. Przyjmowania, zmiany ani usuwania zapisów w MCP nie
 ma. Zasady dla czatu są w `backend/skills/dreams/MCP.md`.
+
+## Zdjęcia i filmy w zgłoszeniach
+
+Najpierw powstaje zgłoszenie, potem czat dodaje do niego pliki, najwyżej 3 naraz, każdy do 50 MB (`backend/src/routes/report_files.rs`):
+
+- **ChatGPT** przekazuje pliki z rozmowy sam (`openai/fileParams`): podaje adres, spod którego serwer pobiera plik. Serwer pobiera tylko
+  z hostów ChatGPT. OpenAI ich nie wymienia, więc lista jest z obserwacji; nieznany host trafia do logu. Aplikacja ChatGPT na telefon
+  bywała zgłaszana jako nieprzekazująca adresu; wtedy zostaje link.
+- **Claude** daje pliki tylko connectorom z oficjalnego katalogu, a tego w nim nie ma. Czat może za to sam wysłać plik na adres z
+  `file_upload_address`, jeśli ma włączone uruchamianie kodu, a w ustawieniach sieci dozwoloną domenę `dreams-api.walczaki.com`.
+- **Link** to ten sam adres otwarty w przeglądarce: strona z wyborem plików.
+
+Adres działa 15 minut i pozwala tylko dodać pliki do jednego zgłoszenia. Jest zaszyfrowany `KEY_SECRET`, w bazie nic po nim nie ma.
 
 ## Logowanie
 
