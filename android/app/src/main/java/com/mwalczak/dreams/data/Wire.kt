@@ -31,10 +31,10 @@ data class WireRecord(
 @Serializable private class OccurrenceBody(val dreamId: String, val elementId: String, val proposed: Boolean)
 @Serializable private class LinkBody(val dreamId: String, val otherId: String)
 
-private val Enum<*>.word get() = name.replace(Regex("(?<=.)[A-Z]"), "_$0").lowercase()
+val Enum<*>.word get() = name.replace(Regex("(?<=.)[A-Z]"), "_$0").lowercase()
 
 /** Fails on a word that only a newer app knows: a record must not be saved without a part of it. */
-private inline fun <reified T : Enum<T>> named(word: String): T =
+inline fun <reified T : Enum<T>> named(word: String): T =
     enumValues<T>().find { it.word == word } ?: throw IllegalArgumentException("unknown ${T::class.simpleName}")
 
 fun Record.toWire(): WireRecord {

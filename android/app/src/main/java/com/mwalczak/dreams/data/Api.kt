@@ -40,6 +40,8 @@ class Api(private val url: String) {
     @Serializable private class IdToken(val idToken: String)
     @Serializable private class Token(val token: String)
     @Serializable private class SignedIn(val session: Token, val user: Account)
+    @Serializable private class Counts(val waiting: Int)
+    @Serializable private class Report(val total: Counts)
     @Serializable private class Records(val records: List<WireRecord>)
 
     private val http = OkHttpClient.Builder().callTimeout(Duration.ofMinutes(1)).build()
@@ -57,6 +59,12 @@ class Api(private val url: String) {
     suspend fun agentKey(token: String): String? = wire.decodeFromString<AgentKey>(call("GET", "/v1/me/agent-key", token)).key
     /** Makes a new one; the one before stops working. */
     suspend fun resetAgentKey(token: String): String? = wire.decodeFromString<AgentKey>(call("POST", "/v1/me/agent-key", token)).key
+
+    /** How many whole dreams from the user's agent wait for a decision. */
+    suspend fun proposedCount(token: String): Int = wire.decodeFromString<Report>(call("GET", "/v1/dream-proposals/report", token)).total.waiting
+    suspend fun proposedDreams(token: String, after: String?): ProposedPage =
+        wire.decodeFromString<ProposedPage>(call("GET", "/v1/dream-proposals?limit=100" + after?.let { "&after=$it" }.orEmpty(), token)).checked()
+    suspend fun decide(token: String, decisions: Decisions) { call("POST", "/v1/dream-proposals/decisions", token, wire.encodeToString(decisions)) }
 
     private suspend fun call(method: String, path: String, token: String? = null, body: String? = null): String = withContext(Dispatchers.IO) {
         val request = Request.Builder().url(url + path)

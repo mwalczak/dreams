@@ -52,7 +52,7 @@ fun rememberToday(): LocalDate {
 }
 
 @Composable
-fun TodayScreen(journal: Journal, store: JournalStore, onAdd: (EntryKind) -> Unit, onOpen: (String) -> Unit) {
+fun TodayScreen(journal: Journal, store: JournalStore, proposed: Int, onProposed: () -> Unit, onAdd: (EntryKind) -> Unit, onOpen: (String) -> Unit) {
     val today = rememberToday()
     val scope = rememberCoroutineScope()
     var writing by rememberSaveable { mutableStateOf(false) }
@@ -84,8 +84,9 @@ fun TodayScreen(journal: Journal, store: JournalStore, onAdd: (EntryKind) -> Uni
             }
         }
         val toDecide = journal.toDecide
-        if (toDecide.isNotEmpty()) {
+        if (toDecide.isNotEmpty() || proposed > 0) {
             Text("Do przejrzenia", Modifier.padding(start = EDGE, end = EDGE, top = APART).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            if (proposed > 0) Leading("Nowe sny od agenta", "${proposals(proposed)} do przyjęcia lub odrzucenia", onProposed)
             toDecide.take(3).forEach { DreamRow(it, journal, today, { onOpen(it.id) }, if (it.id in journal.conflicts) "dwie wersje do wyboru" else proposals(journal.proposals.byDream.getValue(it.id)) + " od agenta") }
             if (toDecide.size > 3) Quiet("I jeszcze ${dreams(toDecide.size - 3)}.", Modifier.padding(horizontal = EDGE))
         }

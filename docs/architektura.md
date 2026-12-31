@@ -13,6 +13,7 @@ android/app/src/main/java/com/mwalczak/dreams/
            Journal.kt       odczyt: wyszukiwanie, filtry, liczniki, powiązania; czysty Kotlin
            Encrypted.kt, Secrets.kt   zaszyfrowany plik bazy i klucz do niego
            Sync.kt, Api.kt, Wire.kt   synchronizacja, zapytania, postać rekordów w API
+           ProposedDreams.kt   sny od agenta, które czekają na serwerze
            Sample.kt        zmyślone sny, tylko w wersji debug
   ui/      Theme.kt         kolory, pismo, odstępy, kształty
            Common.kt, Pickers.kt   wspólne elementy
@@ -20,6 +21,7 @@ android/app/src/main/java/com/mwalczak/dreams/
            Today, JournalList, DreamForm, DreamDetail, Atlas, Me   ekrany
            Account.kt       logowanie, stan synchronizacji, prompt i klucz agenta
            Decide.kt        propozycje agenta i wybór między dwiema wersjami
+           ProposedDreams.kt   kolejka całych snów od agenta
 ```
 
 Ekran czyta gotowy `Journal`, a zmienia go wyłącznie przez `JournalStore`. Zapis zawsze kończy się na telefonie;

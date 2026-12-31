@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 
 @Serializable
 private class SavedSession(val token: String, val account: Account)
@@ -30,6 +31,8 @@ data class SyncState(
     val problem: String? = null,
     /** Records that the server doesn't have yet. */
     val waiting: Int = 0,
+    /** Whole dreams from the user's agent that wait for a decision on the server. */
+    val proposed: Int = 0,
 )
 
 /**
@@ -100,11 +103,34 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
     private fun forget(expired: Boolean) {
         secrets[SESSION] = null
         token = null
-        _state.update { it.copy(account = null, expired = expired) }
+        _state.update { it.copy(account = null, expired = expired, proposed = 0) }
     }
 
     suspend fun agentKey(): String? = asUser { api.agentKey(it) }
     suspend fun resetAgentKey(): String? = asUser { api.resetAgentKey(it) }
+
+    /** All that waits, the oldest first. Only shown, never saved on the phone. */
+    suspend fun proposedDreams(): List<ProposedDream> = asUser { token ->
+        val all = mutableListOf<ProposedDream>()
+        do {
+            val page = api.proposedDreams(token, all.lastOrNull()?.id)
+            all += page.items
+        } while (page.more && page.items.isNotEmpty())
+        _state.update { it.copy(proposed = all.size) }
+        all
+    }
+
+    /** Puts accepted dreams in the journal on the server, from where they come here. */
+    suspend fun decide(decisions: Decisions) {
+        // First what was written here, so that a symbol added on the phone isn't made once more there.
+        run()
+        try {
+            decisions.accept.chunked(MAX_DECISIONS).forEach { part -> asUser { api.decide(it, Decisions(accept = part)) } }
+            decisions.reject.chunked(MAX_DECISIONS).forEach { part -> asUser { api.decide(it, Decisions(reject = part)) } }
+        } finally {
+            now()
+        }
+    }
 
     private suspend fun <T> asUser(call: suspend (String) -> T): T = try {
         call(token ?: throw SignedOut())
@@ -119,6 +145,7 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
         _state.update { it.copy(running = true) }
         val problem = try {
             asUser { exchange(it) }
+            countProposed()
             null
         } catch (e: CancellationException) {
             throw e
@@ -127,6 +154,18 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
         }
         _state.update { it.copy(running = false, problem = problem, doneAt = if (problem == null) Instant.now() else it.doneAt) }
         count()
+    }
+
+    /** A journal that went through is not held to have failed for this. */
+    private suspend fun countProposed() {
+        val count = try {
+            asUser { api.proposedCount(it) }
+        } catch (_: Problem) {
+            return
+        } catch (_: SerializationException) {
+            return
+        }
+        _state.update { it.copy(proposed = count) }
     }
 
     private suspend fun exchange(token: String) {
@@ -216,6 +255,7 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
     private companion object {
         const val SESSION = "session"
         const val MAX_RECORDS = 300
+        const val MAX_DECISIONS = 100
         /** In characters. The server takes 16 MB, and one can have 4 bytes. */
         const val MAX_TEXT = 1_000_000
     }

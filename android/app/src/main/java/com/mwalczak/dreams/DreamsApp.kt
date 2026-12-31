@@ -37,6 +37,7 @@ open class DreamsApp : Application() {
     val opened: StateFlow<Opened> = _opened
 
     // Tests on a computer have neither a secure key store nor the library that encrypts.
+    protected open val apiUrl: String get() = BuildConfig.API_URL
     protected open val seal: Seal get() = KeystoreSeal
     protected open fun open(secrets: Secrets): JournalDatabase = openEncrypted(this, secrets)
 
@@ -48,7 +49,7 @@ open class DreamsApp : Application() {
                 val secrets = Secrets(this@DreamsApp, seal)
                 val db = open(secrets)
                 val store = JournalStore(db.journal(), db.changes(), scope)
-                Opened.Ready(store, Sync(db, store, Api(BuildConfig.API_URL), secrets, scope).also { it.start(db.changes()); whenOnline(it::now) })
+                Opened.Ready(store, Sync(db, store, Api(apiUrl), secrets, scope).also { it.start(db.changes()); whenOnline(it::now) })
             } catch (e: Exception) {
                 fail(e)
             } catch (e: LinkageError) {

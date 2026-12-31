@@ -1,5 +1,6 @@
 mod agent;
 mod auth;
+mod dreams;
 mod reports;
 mod sync;
 
@@ -36,6 +37,12 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/sync", get(sync::pull).post(sync::push).layer(DefaultBodyLimit::max(sync::MAX_SYNC)))
         .route("/v1/journal", get(agent::journal))
         .route("/v1/proposals", post(agent::propose))
+        .route(
+            "/v1/dream-proposals",
+            get(dreams::list).post(dreams::propose).layer(DefaultBodyLimit::max(dreams::MAX_IMPORT)),
+        )
+        .route("/v1/dream-proposals/report", get(dreams::report))
+        .route("/v1/dream-proposals/decisions", post(dreams::decide))
         .route("/v1/reports/options", get(reports::options))
         .route("/v1/reports", get(reports::list).post(reports::create).layer(DefaultBodyLimit::max(reports::MAX_BODY)))
         .route("/v1/reports/{key}/comments", get(reports::comments))

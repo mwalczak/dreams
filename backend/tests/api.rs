@@ -166,6 +166,10 @@ async fn nothing_private_without_signing_in(db: PgPool) {
         (Method::POST, "/v1/sync"),
         (Method::GET, "/v1/journal"),
         (Method::POST, "/v1/proposals"),
+        (Method::GET, "/v1/dream-proposals"),
+        (Method::POST, "/v1/dream-proposals"),
+        (Method::GET, "/v1/dream-proposals/report"),
+        (Method::POST, "/v1/dream-proposals/decisions"),
         (Method::GET, "/v1/reports"),
         (Method::GET, "/v1/reports/options"),
         (Method::GET, "/v1/reports/DREAMS-1/comments"),
@@ -305,6 +309,7 @@ async fn an_agent_key_is_made_on_request_and_can_be_reset(db: PgPool) {
         (Method::POST, "/v1/auth/sign-out"),
         (Method::GET, "/v1/sync"),
         (Method::POST, "/v1/sync"),
+        (Method::POST, "/v1/dream-proposals/decisions"),
     ] {
         assert_eq!(app.call(method, path, &first, json!({ "records": [] })).await.0, StatusCode::FORBIDDEN, "{path}");
     }
@@ -371,6 +376,220 @@ async fn an_agent_only_proposes(db: PgPool) {
     assert_eq!((november["dreams"][0]["id"].as_str(), &november["notes"]), (Some(OTHER), &json!([])));
     let december = app.get("/v1/journal?from=2026-12-01", &key).await;
     assert_eq!((december["dreams"].as_array().unwrap().len(), december["feelings"].as_array().unwrap().len()), (1, 1));
+}
+
+/// An entry of an import: a dream with all that can belong to it.
+fn full(external_id: &str, original: &str) -> Value {
+    json!({
+        "source": "Zeszyt 2019", "external_id": external_id, "kind": "dream", "day": "2019-03-02", "day_certain": false,
+        "title": " Las ", "recall": "fragment", "original": original,
+        "notes": [
+            { "kind": "edited", "text": "Szedłem przez las." },
+            { "kind": "interpretation", "origin": "archive", "day": "2019-03-04", "text": "Droga" },
+            { "kind": "interpretation", "origin": "own", "text": "Wybór" },
+            { "kind": "interpretation", "origin": "agent", "text": "Może niepewność" },
+            { "kind": "association", "text": "Dom babci" },
+            { "kind": "reflection", "text": "Wrócić do tego" },
+        ],
+        "feelings": [{ "phase": "during", "name": " Lęk ", "intensity": "clear" }, { "phase": "after", "name": "ulga" }],
+        "elements": [
+            { "kind": "symbol", "name": "woda" }, { "kind": "archetype", "name": "Cień" },
+            { "kind": "person", "name": "Babcia" }, { "kind": "place", "name": "las" }, { "kind": "place", "name": "Las" },
+        ],
+    })
+}
+
+async fn agent_of(app: &TestApp, token: &str) -> String {
+    app.post("/v1/me/agent-key", token, Value::Null).await["key"].as_str().unwrap().to_owned()
+}
+
+#[sqlx::test]
+async fn proposed_dreams_wait_apart_until_the_user_decides(db: PgPool) {
+    let app = TestApp::new(db.clone());
+    let ola = app.sign_in("ola@example.com").await;
+    let water = "00000000-0000-4000-8000-0000000000aa";
+    app.push(
+        &ola,
+        json!([
+            dream(DREAM, 0, "Rzeka", "Płynę."),
+            record(water, 0, "element", json!({ "kind": "symbol", "name": "Woda" }))
+        ]),
+    )
+    .await;
+    let key = agent_of(&app, &ola).await;
+    let before = app.get("/v1/sync", &ola).await;
+
+    let night = json!({ "source": "Zeszyt 2019", "external_id": "2", "kind": "not_remembered", "day": "2019-03-03", "day_certain": true });
+    let import = json!({ "dreams": [full("1", "  Idę  przez las.\n"), night, full("3", "Coś zupełnie innego.")] });
+    let mut dry = import.clone();
+    dry["dry_run"] = json!(true);
+    let checked = app.post("/v1/dream-proposals", &key, dry).await;
+    assert_eq!((&checked["summary"]["proposed"], &checked["results"][0]["id"]), (&json!(3), &Value::Null));
+    assert_eq!(checked["results"][0]["preview"]["title"], "Las");
+    assert_eq!(app.get("/v1/dream-proposals", &key).await["items"], json!([]), "a dry run saves nothing");
+
+    let answer = app.post("/v1/dream-proposals", &key, import.clone()).await;
+    assert_eq!(
+        answer["summary"],
+        json!({ "received": 3, "proposed": 3, "already_there": 0, "invalid": 0, "with_possible_duplicates": 0 })
+    );
+    let again = app.post("/v1/dream-proposals", &key, import.clone()).await;
+    assert_eq!((&again["summary"]["already_there"], &again["results"][0]["same_content"]), (&json!(3), &json!(true)));
+    let mut changed = full("1", "Podmieniony tekst");
+    changed["title"] = Value::Null;
+    let other = app.post("/v1/dream-proposals", &key, json!({ "dreams": [changed] })).await;
+    assert_eq!(
+        (&other["results"][0]["outcome"], &other["results"][0]["same_content"]),
+        (&json!("already_there"), &json!(false))
+    );
+
+    // Nothing of it is in the journal, for the phone or for the agent.
+    assert_eq!(app.get("/v1/sync", &ola).await, before);
+    assert_eq!(app.get("/v1/journal", &key).await["dreams"].as_array().unwrap().len(), 1);
+    let queue = app.get("/v1/dream-proposals", &ola).await;
+    let ids: Vec<&str> = queue["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
+    assert_eq!(queue["items"][0]["entry"]["original"], "  Idę  przez las.\n", "to the letter");
+    assert_eq!(
+        queue["items"][0]["entry"]["elements"].as_array().unwrap().len(),
+        4,
+        "the same place named twice is one"
+    );
+
+    let decision = json!({
+        "accept": [{ "id": ids[0], "without": { "notes": [3], "elements": [2] } }, { "id": ids[1] }], "reject": [ids[2]],
+    });
+    assert_eq!(
+        app.call(Method::POST, "/v1/dream-proposals/decisions", &key, decision.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let decided = app.post("/v1/dream-proposals/decisions", &ola, decision.clone()).await;
+    assert_eq!((decided["accepted"].as_array().unwrap().len(), &decided["rejected"]), (2, &json!([ids[2]])));
+    assert_eq!(app.post("/v1/dream-proposals/decisions", &ola, decision).await, decided, "asked twice, done once");
+    let turned = app
+        .post("/v1/dream-proposals/decisions", &ola, json!({ "accept": [{ "id": ids[2] }], "reject": [ids[0]] }))
+        .await;
+    assert_eq!(turned["decided_before"], json!([ids[2], ids[0]]));
+
+    let id = &decided["accepted"][0]["dream_id"];
+    let journal = app.get("/v1/journal", &key).await;
+    let of = |kind: &str| -> Vec<Value> {
+        journal[kind].as_array().unwrap().iter().filter(|r| r["dream_id"] == *id).cloned().collect()
+    };
+    let dream = journal["dreams"].as_array().unwrap().iter().find(|d| d["id"] == *id).unwrap();
+    assert_eq!(
+        *dream,
+        json!({ "id": id, "kind": "dream", "day": "2019-03-02", "day_certain": false, "title": "Las", "recall": "fragment", "original": "  Idę  przez las.\n" })
+    );
+    let notes: Vec<_> = of("notes").iter().map(|n| (n["kind"].clone(), n["origin"].clone())).collect();
+    assert_eq!(
+        json!(notes),
+        json!([
+            ["edited", "agent"],
+            ["interpretation", "archive"],
+            ["interpretation", "own"],
+            ["association", null],
+            ["reflection", null]
+        ])
+    );
+    assert_eq!(of("notes")[1]["day"], "2019-03-04");
+    assert_eq!((of("feelings").len(), &of("feelings")[0]["name"]), (2, &json!("lęk")));
+    assert_eq!((of("occurrences").len(), &of("occurrences")[0]["element_id"]), (3, &json!(water)));
+    assert!(["notes", "feelings", "occurrences"].iter().all(|k| of(k).iter().all(|r| r["proposed"] == false)));
+    assert!(!journal["elements"].to_string().contains("Babcia"));
+    assert_eq!(journal["dreams"][0]["original"], "Płynę.", "what was there stays");
+
+    // The phone reads the new records after those it has, and what was decided leaves only a trace.
+    assert_eq!(app.get("/v1/sync?since=2", &ola).await["records"].as_array().unwrap().len(), 1 + 5 + 2 + 2 + 3 + 1);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM dream_proposals WHERE entry IS NOT NULL")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    let once_more = app.post("/v1/dream-proposals", &key, import).await;
+    let statuses: Vec<_> = once_more["results"].as_array().unwrap().iter().map(|r| r["status"].clone()).collect();
+    assert_eq!(json!(statuses), json!(["accepted", "accepted", "rejected"]), "nothing comes back");
+    assert_eq!(
+        app.get("/v1/dream-proposals/report", &key).await["sources"]["Zeszyt 2019"],
+        json!({ "waiting": 0, "accepted": 2, "rejected": 1 })
+    );
+    assert_eq!(app.get("/v1/dream-proposals?status=accepted", &key).await["items"][0]["dream_id"], *id);
+}
+
+#[sqlx::test]
+async fn an_import_tells_what_is_wrong_and_what_looks_the_same(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ola, jan) = (app.sign_in("ola@example.com").await, app.sign_in("jan@example.com").await);
+    app.push(&ola, json!([dream(DREAM, 0, "Las", "Idę przez las.")])).await;
+    let key = agent_of(&app, &ola).await;
+
+    let with = |changes: Value| {
+        let mut entry = full("x", "Tekst");
+        for (field, value) in changes.as_object().unwrap() {
+            entry[field] = value.clone();
+        }
+        entry
+    };
+    let mut nameless = full("x", "Tekst");
+    nameless.as_object_mut().unwrap().remove("day_certain");
+    let bad = [
+        nameless,
+        json!("tekst"),
+        with(json!({ "external_id": " " })),
+        with(json!({ "source": 5 })),
+        with(json!({ "day": "2019-02-30" })),
+        with(json!({ "day": "2100-01-01" })),
+        with(json!({ "original": " " })),
+        with(json!({ "original": "a\u{0}b" })),
+        with(json!({ "orginal": "literówka" })),
+        with(json!({ "proposed": false })),
+        with(json!({ "kind": "not_remembered" })),
+        with(json!({ "notes": [{ "kind": "interpretation", "text": "x" }] })),
+        with(json!({ "notes": [{ "kind": "meaning", "text": "x" }] })),
+        with(json!({ "notes": [{ "kind": "reflection", "text": " " }] })),
+        with(json!({ "feelings": [{ "phase": "awake", "name": "x" }] })),
+        with(json!({ "elements": [{ "kind": "animal", "name": "x" }] })),
+    ];
+    let mut dreams = bad.to_vec();
+    dreams.extend([
+        full("1", "Idę przez las!"),
+        full("2", "Inny sen"),
+        full("2", "Jeszcze inny"),
+        full("3", "inny sen."),
+    ]);
+    let answer = app.post("/v1/dream-proposals", &key, json!({ "dreams": dreams })).await;
+    let results = answer["results"].as_array().unwrap();
+    for (sent, result) in bad.iter().zip(results) {
+        assert_eq!(
+            (&result["outcome"], result["errors"].as_array().unwrap().is_empty()),
+            (&json!("invalid"), false),
+            "{sent}"
+        );
+    }
+    assert_eq!(
+        answer["summary"],
+        json!({ "received": 20, "proposed": 3, "already_there": 0, "invalid": 17, "with_possible_duplicates": 2 })
+    );
+    let same = |i: usize| &results[i]["possible_duplicates"][0];
+    assert_eq!(
+        (&same(16)["place"], &same(16)["id"], &same(16)["reason"]),
+        (&json!("journal"), &json!(DREAM), &json!("same_text"))
+    );
+    assert_eq!((&same(19)["place"], &same(19)["external_id"]), (&json!("request"), &json!("2")));
+    assert_eq!(results[18]["errors"], json!(["external_id: it is twice in this request"]));
+
+    let page = app.get("/v1/dream-proposals?limit=2", &ola).await;
+    assert_eq!((page["items"].as_array().unwrap().len(), &page["more"]), (2, &json!(true)));
+    assert_eq!(page["items"][1]["possible_duplicates"][0]["place"], "queue");
+    let after = page["items"][1]["id"].as_str().unwrap();
+    let rest = app.get(&format!("/v1/dream-proposals?limit=2&after={after}"), &ola).await;
+    assert_eq!((rest["items"][0]["external_id"].as_str(), &rest["more"]), (Some("3"), &json!(false)));
+
+    // Another user sees none of it and decides nothing about it.
+    assert_eq!(app.get("/v1/dream-proposals", &jan).await["items"], json!([]));
+    let foreign = json!({ "accept": [{ "id": after }] });
+    assert_eq!(app.call(Method::POST, "/v1/dream-proposals/decisions", &jan, foreign).await.0, StatusCode::NOT_FOUND);
+    let many = json!({ "dreams": vec![full("y", "x"); 101] });
+    assert_eq!(app.call(Method::POST, "/v1/dream-proposals", &key, many).await.0, StatusCode::BAD_REQUEST);
 }
 
 /// Stands in for PMO, recording what it receives as (method and path, body).

@@ -64,7 +64,21 @@ promptem (`data/AgentPrompt.kt`).
 - Instrukcja dla agenta: `/skills/dreams/SKILL.md`.
 - Agent może tylko czytać dziennik (`GET /v1/journal`) i dodawać propozycje (`POST /v1/proposals`): wersję poprawioną,
   interpretację, emocję, symbol. Propozycja nie liczy się w atlasie ani wyszukiwaniu, dopóki nie zostanie przyjęta.
+- Agent może też zaproponować całe nowe sny (`/v1/dream-proposals`); patrz niżej.
 - Klucz nie powstaje sam. Tworzy go użytkowniczka, po informacji, że agent prześle czytane sny do dostawcy swojego modelu.
+
+### Nowe sny od agenta
+
+Całe sny, pojedynczo albo partiami do 100, czekają w osobnej tabeli `dream_proposals`, a nie w `records`. Telefon nie dostaje ich
+z dziennikiem, więc starsza wersja aplikacji też ich nie pomyli z zapisanymi. Kolejkę widać w *Dziś → Nowe sny od agenta*, tylko z siecią.
+
+- **Bez duplikatów:** `source` i `external_id` razem wskazują wpis. Wysłany drugi raz niczego nie zmienia, także po odrzuceniu.
+- **Próba (`dry_run`)** sprawdza wszystko i pokazuje podgląd, a niczego nie zapisuje. Wpis z błędem nie zatrzymuje pozostałych.
+- **Możliwe powtórzenia** (`backend/src/alike.rs`) serwer tylko wskazuje: ten sam lub podobny tekst. Rozstrzyga użytkowniczka.
+- **Decyzja** (`POST /v1/dream-proposals/decisions`) wymaga sesji aplikacji. Przyjęty sen powstaje na serwerze jako nowe rekordy i
+  przychodzi na telefon ze zwykłą synchronizacją. Dodatki, które odznaczono, nie powstają.
+- **Po decyzji** treść znika z kolejki. Zostaje ślad: źródło, identyfikator, wynik i `dream_id` przyjętego snu.
+- Źródło jest widoczne w kolejce, a po przyjęciu tylko w API; na ekranie snu go nie ma.
 
 ## Kto może przeczytać sny
 

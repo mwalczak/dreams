@@ -50,6 +50,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class ModuleRoute(val module: Module)
 @Serializable object SettingsRoute
 @Serializable object AgentRoute
+@Serializable object ProposedDreamsRoute
 
 private class Tab(val route: Any, val type: KClass<*>, val label: String, val icon: ImageVector)
 
@@ -63,6 +64,7 @@ private val TABS = listOf(
 @Composable
 fun Root(store: JournalStore, sync: Sync, settings: Settings, nav: NavHostController = rememberNavController()) {
     val journal by store.journal.collectAsStateWithLifecycle()
+    val synced by sync.state.collectAsStateWithLifecycle()
     val entry by nav.currentBackStackEntryAsState()
     val tab = TABS.find { entry?.destination?.hasRoute(it.type) == true }
     Scaffold(
@@ -86,7 +88,7 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, nav: NavHostContro
         val all = journal ?: return@Scaffold Box(Modifier.fillMaxSize())
         fun open(id: String) = nav.navigate(DreamRoute(id))
         NavHost(nav, TodayRoute, Modifier.padding(inner).consumeWindowInsets(inner)) {
-            composable<TodayRoute> { TodayScreen(all, store, { nav.navigate(DreamFormRoute(kind = it)) }, ::open) }
+            composable<TodayRoute> { TodayScreen(all, store, synced.proposed, { nav.navigate(ProposedDreamsRoute) }, { nav.navigate(DreamFormRoute(kind = it)) }, ::open) }
             composable<JournalRoute> { JournalScreen(all, { nav.navigate(DreamFormRoute(day = it?.toString())) }, ::open) }
             composable<AtlasRoute> { AtlasScreen(all, { nav.navigate(ElementRoute(it)) }, { nav.navigate(EmotionRoute(it)) }, ::open) }
             composable<MeRoute> { MeScreen({ nav.navigate(ModuleRoute(it)) }, { nav.navigate(SettingsRoute) }) }
@@ -105,6 +107,7 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, nav: NavHostContro
             composable<ModuleRoute> { ModuleScreen(it.toRoute<ModuleRoute>().module, nav::popBackStack) }
             composable<SettingsRoute> { SettingsScreen(settings, sync, { nav.navigate(AgentRoute) }, nav::popBackStack) }
             composable<AgentRoute> { AgentScreen(sync, nav::popBackStack) }
+            composable<ProposedDreamsRoute> { ProposedDreamsScreen(sync, nav::popBackStack, ::open) }
         }
     }
 }

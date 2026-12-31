@@ -14,6 +14,7 @@ import com.mwalczak.dreams.data.conflictOf
 import com.mwalczak.dreams.data.toWire
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockWebServer
 
 /** Closes nothing: a computer has no Android Keystore. The real one is tested on an emulator (EncryptedTest). */
 object NoSeal : Seal {
@@ -22,6 +23,9 @@ object NoSeal : Seal {
 }
 
 class TestDreamsApp : DreamsApp() {
+    /** In place of the real server. */
+    val web by lazy { MockWebServer().apply { start() } }
+    override val apiUrl get() = web.url("/").toString().trimEnd('/')
     private lateinit var db: JournalDatabase
     override val seal get() = NoSeal
     override fun open(secrets: Secrets) = Room.inMemoryDatabaseBuilder(this, JournalDatabase::class.java).build().also { db = it }

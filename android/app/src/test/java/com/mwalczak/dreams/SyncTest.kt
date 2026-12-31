@@ -3,14 +3,17 @@ package com.mwalczak.dreams
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.mwalczak.dreams.data.Accepted
+import com.mwalczak.dreams.data.AcceptedProposal
 import com.mwalczak.dreams.data.Account
 import com.mwalczak.dreams.data.Api
+import com.mwalczak.dreams.data.Decisions
 import com.mwalczak.dreams.data.DreamDraft
 import com.mwalczak.dreams.data.ElementDraft
 import com.mwalczak.dreams.data.ElementKind
 import com.mwalczak.dreams.data.FeelingDraft
 import com.mwalczak.dreams.data.JournalDatabase
 import com.mwalczak.dreams.data.JournalStore
+import com.mwalczak.dreams.data.LeftOut
 import com.mwalczak.dreams.data.NoteKind
 import com.mwalczak.dreams.data.Phase
 import com.mwalczak.dreams.data.Problem
@@ -27,7 +30,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -35,6 +41,8 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,11 +57,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** Behaves as backend/src/routes/sync.rs does. [real] runs the same exchanges with the true one. */
-private class FakeServer : Dispatcher() {
+internal class FakeServer : Dispatcher() {
     val records = linkedMapOf<String, WireRecord>()
     var revision = 0L
     var user = "ola"
     var works = true
+    /** Whole dreams from the agent: the queue as its items, and what was decided about them. */
+    val proposed = linkedMapOf<String, JsonElement>()
+    val decisions = mutableListOf<Decisions>()
     /** Runs once, after a push was taken in and before the phone hears of it. */
     var meanwhile: () -> Unit = {}
 
@@ -65,6 +76,22 @@ private class FakeServer : Dispatcher() {
         if (!works) return MockResponse(503)
         return when {
             path == "/v1/me/agent-key" -> answer("""{"key":${if (request.method == "POST") "\"dreams_agent_x\"" else "null"},"created_at":null}""")
+            path == "/v1/dream-proposals/report" -> answer("""{"total":{"waiting":${proposed.size},"accepted":0,"rejected":0},"sources":{}}""")
+            path == "/v1/dream-proposals/decisions" -> {
+                val new = wire.decodeFromString<Decisions>(request.body!!.utf8())
+                decisions += new
+                new.accept.forEach { accepted ->
+                    val entry = proposed.remove(accepted.id)!!.jsonObject.getValue("entry").jsonObject
+                    val body = JsonObject(listOf("kind", "recall", "day", "day_certain", "title", "original").associateWith { entry[it] ?: JsonNull })
+                    records["d-${accepted.id}"] = WireRecord("d-${accepted.id}", ++revision, "2026-12-30T07:00:00Z", "2026-12-30T07:00:00Z", null, "dream", body)
+                }
+                new.reject.forEach(proposed::remove)
+                answer("""{"accepted":[],"rejected":[],"decided_before":[]}""")
+            }
+            path == "/v1/dream-proposals" -> {
+                val rest = proposed.entries.dropWhile { request.url.queryParameter("after") != null && it.key != request.url.queryParameter("after") }.drop(if (request.url.queryParameter("after") != null) 1 else 0)
+                answer("""{"items":${JsonArray(rest.take(2).map { it.value })},"more":${rest.size > 2}}""")
+            }
             path != "/v1/sync" -> MockResponse(204)
             request.method == "GET" -> {
                 val new = records.values.filter { it.revision > request.url.queryParameter("since")!!.toLong() }.sortedBy { it.revision }
@@ -92,6 +119,14 @@ private class FakeServer : Dispatcher() {
     private fun original(body: Any?) = (body as? kotlinx.serialization.json.JsonObject)?.get("original")?.jsonPrimitive?.content.orEmpty()
     private fun rewrites(old: WireRecord, body: kotlinx.serialization.json.JsonElement) = old.kind == "dream" && body != JsonNull && original(old.body).isNotEmpty() && original(old.body) != original(body)
 }
+
+/** As backend/src/routes/dreams.rs sends one that waits. */
+internal fun proposedDream(id: String, title: String, original: String, duplicates: String = "[]") = id to wire.parseToJsonElement(
+    """{"id":"$id","source":"Zeszyt 2019","external_id":"$id","status":"waiting","proposed_at":"2026-12-30T07:00:00Z","decided_at":null,"dream_id":null,
+    "entry":{"kind":"dream","day":"2019-03-02","day_certain":false,"title":"$title","recall":"fragment","original":"$original",
+    "notes":[{"kind":"edited","origin":"agent","day":null,"text":"Uporządkowany tekst."},{"kind":"interpretation","origin":"archive","day":"2019-03-04","text":"Droga przez zmianę."}],
+    "feelings":[{"phase":"during","name":"lęk","intensity":"clear"}],"elements":[{"kind":"archetype","name":"Cień"}]},"possible_duplicates":$duplicates}""",
+)
 
 /** One journal on two phones. */
 @RunWith(RobolectricTestRunner::class)
@@ -212,7 +247,27 @@ class SyncTest {
         same(a.first, b.first)
         assertNull(b.first.journal().dream(id))
         assertNull(a.second.agentKey())
-        assertTrue(a.second.resetAgentKey()!!.startsWith("dreams_agent_"))
+        val key = a.second.resetAgentKey()!!
+        assertTrue(key.startsWith("dreams_agent_"))
+
+        // The agent proposes whole dreams, and they come to both phones when accepted on one.
+        val (one, two) = listOf("Sad z latarniami", "Pociąg bez okien").mapIndexed { i, title ->
+            proposedDream("$i", title, "Tekst: $title").second.jsonObject.run { JsonObject(getValue("entry").jsonObject + mapOf("source" to getValue("source"), "external_id" to getValue("external_id"))) }
+        }
+        val request = okhttp3.Request.Builder().url("$url/v1/dream-proposals").header("Authorization", "Bearer $key")
+            .post("""{"dreams":[$one,$two]}""".toRequestBody("application/json".toMediaType())).build()
+        okhttp3.OkHttpClient().newCall(request).execute().use { assertTrue(it.body.string().contains("\"proposed\":2")) }
+        a.second.run()
+        assertEquals(2, a.second.state.value.proposed)
+        val waiting = a.second.proposedDreams()
+        a.second.decide(Decisions(listOf(AcceptedProposal(waiting[0].id, LeftOut(notes = setOf(1)))), listOf(waiting[1].id)))
+        a.second.run()
+        b.second.run()
+        same(a.first, b.first)
+        val dream = b.first.journal().dreams.single { it.title == "Sad z latarniami" }
+        assertEquals(listOf(NoteKind.Edited), b.first.journal().run { NoteKind.entries.filter { notesOf(dream.id, it).isNotEmpty() } })
+        assertEquals(listOf("Cień"), b.first.journal().elementsOf(dream.id).map { it.name })
+        assertEquals(0, a.second.state.value.proposed)
     }
 
     @Test
@@ -279,6 +334,29 @@ class SyncTest {
         server.user = "ola"
         phone.signIn().exchange()
         assertEquals(1, server.records.size)
+    }
+
+    @Test
+    fun `whole dreams from an agent come only when accepted`() = runBlocking {
+        val phone = Phone().signIn()
+        repeat(5) { server.proposed += proposedDream("p$it", "Sen $it", "Tekst $it") }
+        phone.exchange()
+        assertEquals(5, phone.sync.state.value.proposed)
+        assertTrue(phone.journal().dreams.isEmpty())
+        val all = phone.sync.proposedDreams()
+        assertEquals(List(5) { "Sen $it" }, all.map { it.entry.title })
+        assertTrue(phone.journal().dreams.isEmpty())
+
+        phone.sync.decide(Decisions(listOf(AcceptedProposal("p1", LeftOut(notes = setOf(1)))), listOf("p0", "p2")))
+        assertEquals(listOf(setOf(1)), server.decisions.flatMap { it.accept }.map { it.without.notes })
+        phone.exchange()
+        assertEquals(listOf("Tekst 1"), phone.journal().dreams.map { it.original })
+        assertEquals(2, phone.sync.state.value.proposed)
+
+        // A word that only a newer app knows: nothing of it is shown.
+        server.proposed["p3"] = wire.parseToJsonElement(server.proposed.getValue("p3").toString().replace("archetype", "colour"))
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { phone.sync.proposedDreams() } }
+        phone.exchange()
     }
 
     @Test

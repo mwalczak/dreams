@@ -74,7 +74,7 @@ private suspend fun googleIdToken(context: Context, clientId: String): String? {
 }
 
 /** Runs one thing at a time and keeps what went wrong with it. */
-private class Attempt(private val launch: (suspend () -> Unit) -> Unit) {
+internal class Attempt(private val launch: (suspend () -> Unit) -> Unit) {
     var busy by mutableStateOf(false)
     var problem by mutableStateOf<String?>(null)
 
@@ -97,13 +97,13 @@ private class Attempt(private val launch: (suspend () -> Unit) -> Unit) {
 }
 
 @Composable
-private fun rememberAttempt(): Attempt {
+internal fun rememberAttempt(): Attempt {
     val scope = rememberCoroutineScope()
     return remember { Attempt { scope.launch { it() } } }
 }
 
 @Composable
-private fun Wrong(text: String?) { if (text != null) Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+internal fun Wrong(text: String?) { if (text != null) Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
 
 /** The way into the journal. */
 @Composable

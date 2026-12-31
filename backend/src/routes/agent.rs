@@ -66,7 +66,7 @@ pub async fn journal(
     Ok(Json(journal))
 }
 
-async fn records(db: &mut sqlx::PgConnection, user: Uuid) -> sqlx::Result<Vec<Record>> {
+pub async fn records(db: &mut sqlx::PgConnection, user: Uuid) -> sqlx::Result<Vec<Record>> {
     sqlx::query_as("SELECT * FROM records WHERE user_id = $1 AND deleted_at IS NULL ORDER BY revision")
         .bind(user)
         .fetch_all(db)
@@ -237,7 +237,7 @@ pub async fn propose(
     Ok(Json(Proposed { proposed, already_there }))
 }
 
-fn record(id: Uuid, revision: i64, now: chrono::DateTime<Utc>, body: &Body) -> Record {
+pub fn record(id: Uuid, revision: i64, now: chrono::DateTime<Utc>, body: &Body) -> Record {
     let (kind, body) = body.stored();
     Record { id, revision, created_at: now, changed_at: now, deleted_at: None, kind, body }
 }

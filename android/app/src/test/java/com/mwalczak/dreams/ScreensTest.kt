@@ -7,10 +7,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -20,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.core.view.drawToBitmap
 import com.mwalczak.dreams.data.Element
@@ -33,6 +39,7 @@ import com.mwalczak.dreams.data.Stamp
 import com.mwalczak.dreams.data.newId
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -241,6 +248,50 @@ class ScreensTest {
         screen.onNodeWithContentDescription("Odrzuć: Symbol, zegar").performScrollTo().performClick()
         screen.waitUntil(10_000) { store.journal.value!!.toDecide.isEmpty() }
         assertEquals(0, store.journal.value!!.elements.count { it.name == "zegar" })
+    }
+
+    @Test
+    fun `new dreams from an agent wait on a list of their own`() {
+        await("Biblioteka pod jeziorem")
+        val app = screen.activity.application as TestDreamsApp
+        val own = store.journal.value!!.dreams.first { it.title == "Biblioteka pod jeziorem" }
+        val server = FakeServer()
+        server.proposed += proposedDream("p1", "Sad z latarniami", "Idę nocą przez stary sad. Na każdym drzewie wisi latarnia zamiast owoców, a trawa świeci pod stopami.")
+        server.proposed += proposedDream("p2", "Pociąg bez okien", "Jadę pociągiem bez okien.")
+        server.proposed += proposedDream("p3", "Biblioteka", "Znów biblioteka pod wodą.", """[{"place":"journal","id":"${own.id}","external_id":null,"day":"${own.day}","title":"${own.title}","reason":"similar_text"}]""")
+        app.web.dispatcher = server
+        val sync = (app.opened.value as Opened.Ready).sync
+        runBlocking { sync.signIn("google") }
+        val before = store.journal.value!!.dreams.size
+        await("Nowe sny od agenta")
+        screen.onNodeWithText("Nowe sny od agenta").performScrollTo()
+        picture("19-nowe-sny-dzis")
+        touch("Nowe sny od agenta")
+        await("Sad z latarniami")
+        picture("20-nowe-sny")
+        screen.onAllNodesWithText("Pokaż całość i dodatki (4)").onFirst().performClick()
+        await("Odznacz to, czego nie chcesz")
+        screen.onNodeWithText("Droga przez zmianę.").performClick()
+        picture("21-nowy-sen-calosc")
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Przyjmij: Sad z latarniami"))
+        screen.onNodeWithContentDescription("Przyjmij: Sad z latarniami").performClick()
+        await("Dodano do dziennika: 1 sen.")
+        assertEquals(setOf(1), server.decisions.single().accept.single().without.notes)
+        screen.waitUntil(10_000) { store.journal.value!!.dreams.size == before + 1 }
+
+        // All at once leaves those that look the same.
+        screen.waitUntil(10_000) { screen.onAllNodes(hasText("Przyjmij bez możliwych powtórzeń (1)") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        touch("Przyjmij bez możliwych powtórzeń (1)")
+        await("Pozostałe wyglądają na powtórzone")
+        screen.onNode(hasText("Przyjmij") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        screen.waitUntil(10_000) { server.proposed.keys == setOf("p3") }
+        await("Może to ten sam wpis: Biblioteka pod jeziorem")
+        picture("22-mozliwe-powtorzenie")
+        screen.waitUntil(10_000) { screen.onAllNodes(hasContentDescription("Odrzuć: Biblioteka") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        screen.onNodeWithContentDescription("Odrzuć: Biblioteka").performClick()
+        touch("Odrzuć wpis")
+        await("Nic nie czeka na Twoją decyzję.")
+        assertEquals(listOf("p3"), server.decisions.last().reject)
     }
 
     @Test
