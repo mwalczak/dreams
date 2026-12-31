@@ -115,5 +115,6 @@ jobs:
         run: |
           ALLOWED_EMAILS=test@example.com KEY_SECRET=$(openssl rand -hex 32) backend/target/debug/dreams-api &
           timeout 30 sh -c 'until curl -sf http://localhost:8080/healthz; do sleep 1; done'
-          export DREAMS_TEST_API=http://localhost:8080 DREAMS_TEST_TOKEN=$(backend/test-session.sh test@example.com)
+          tokens=$(backend/test-session.sh test@example.com)
+          export DREAMS_TEST_API=http://localhost:8080 DREAMS_TEST_TOKEN=${tokens% *} DREAMS_TEST_CHAT=${tokens#* }
           cd android && ./gradlew testDebugUnitTest --tests '*SyncTest.real' --stacktrace

@@ -21,7 +21,7 @@ android/app/src/main/java/com/mwalczak/dreams/
            Common.kt, Pickers.kt   wspólne elementy
            Root.kt          zakładki i wszystkie ścieżki nawigacji
            Today, JournalList, DreamForm, DreamDetail, Atlas, Me   ekrany
-           Account.kt       logowanie, stan synchronizacji, prompt i klucz agenta
+           Account.kt       logowanie, stan synchronizacji, połączenie z ChatGPT i Claude
            Decide.kt        propozycje agenta i wybór między dwiema wersjami
            ProposedDreams.kt   kolejka całych snów od agenta
 ```
@@ -59,8 +59,8 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
 - **Aktualizacje jak w garden.** Otwarta aplikacja sprawdza wydania co 5 minut, zamknięta co 4 godziny, i mówi o każdym raz,
   bez dźwięku. Okno pobierania zasłania aplikację, bo Android zamyka ją do instalacji i niezapisany tekst mógłby przepaść.
 - **Powiązania z podaniem powodu.** Podobne sny pokazują, co mają wspólnego; aplikacja nie ocenia, co to znaczy.
-- **Serwer MCP w tym samym API** (`backend/src/routes/mcp.rs`), a nie osobny: te same dane i zasady co dla agenta z kluczem, jedno
+- **Serwer MCP w tym samym API** (`backend/src/routes/mcp.rs`), a nie osobny: te same dane i zasady, jedno
   wdrożenie. Szczegóły w [mcp.md](mcp.md).
 - **Zgłoszenia przez API** (`backend/src/pmo.rs`) trafiają do PMO z imieniem i adresem zgłaszającej osoby, bez niczego z
-  dziennika. Mogą je wysyłać aplikacja i agent, a czytać wszyscy, którzy mają dostęp do serwera.
+  dziennika. Mogą je wysyłać aplikacja i czat, a czytać wszyscy, którzy mają dostęp do serwera.
 - **Bez blokady PIN-em czy odciskiem palca** (decyzja z 31.12.2026): dostępu pilnuje logowanie.

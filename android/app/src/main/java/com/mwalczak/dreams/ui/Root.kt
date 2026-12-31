@@ -52,7 +52,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class EmotionRoute(val name: String)
 @Serializable data class ModuleRoute(val module: Module)
 @Serializable object SettingsRoute
-@Serializable object AgentRoute
+@Serializable object ChatsRoute
 @Serializable object ProposedDreamsRoute
 
 private class Tab(val route: Any, val type: KClass<*>, val label: String, val icon: ImageVector)
@@ -112,8 +112,8 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, 
             composable<ElementRoute> { ElementScreen(it.toRoute<ElementRoute>().id, all, store, nav::popBackStack, ::open) }
             composable<EmotionRoute> { EmotionScreen(it.toRoute<EmotionRoute>().name, all, nav::popBackStack, ::open) }
             composable<ModuleRoute> { ModuleScreen(it.toRoute<ModuleRoute>().module, nav::popBackStack) }
-            composable<SettingsRoute> { SettingsScreen(settings, sync, updater, updateNotice, { nav.navigate(AgentRoute) }, nav::popBackStack) }
-            composable<AgentRoute> { AgentScreen(sync, nav::popBackStack) }
+            composable<SettingsRoute> { SettingsScreen(settings, sync, updater, updateNotice, { nav.navigate(ChatsRoute) }, nav::popBackStack) }
+            composable<ChatsRoute> { ChatsScreen(sync, nav::popBackStack) }
             composable<ProposedDreamsRoute> { ProposedDreamsScreen(sync, nav::popBackStack, ::open) }
         }
     }

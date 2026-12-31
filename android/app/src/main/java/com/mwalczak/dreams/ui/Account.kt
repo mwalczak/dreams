@@ -3,7 +3,6 @@ package com.mwalczak.dreams.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.PersistableBundle
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,12 +13,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,7 +49,6 @@ import com.mwalczak.dreams.BuildConfig
 import com.mwalczak.dreams.data.Chat
 import com.mwalczak.dreams.data.Problem
 import com.mwalczak.dreams.data.Sync
-import com.mwalczak.dreams.data.agentPrompt
 import com.mwalczak.dreams.data.wordsFor
 import com.mwalczak.dreams.update.Updater
 import java.time.OffsetDateTime
@@ -168,39 +167,32 @@ fun SyncSection(sync: Sync, onSignIn: () -> Unit) = Section("Konto i synchroniza
     }
 }
 
-/** How to connect a chat, and the prompt for the user's own agent, with their key in it. The key is made only when they ask for it here. */
+/** How to connect a chat over MCP, and those that are connected. */
 @Composable
-fun AgentScreen(sync: Sync, onBack: () -> Unit) {
+fun ChatsScreen(sync: Sync, onBack: () -> Unit) {
     val state by sync.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val attempt = rememberAttempt()
-    var key by remember { mutableStateOf<String?>(null) }
-    var known by remember { mutableStateOf(false) }
     var chats by remember { mutableStateOf<List<Chat>?>(null) }
     var leaving by remember { mutableStateOf<Chat?>(null) }
-    var resetting by remember { mutableStateOf(false) }
     val signedIn = state.account != null
-    fun look() = attempt { chats = sync.chats(); key = sync.agentKey(); known = true }
+    fun look() = attempt { chats = sync.chats() }
     LaunchedEffect(signedIn) {
-        key = null
-        known = false
         chats = null
         if (signedIn) look()
     }
     Column(Modifier.fillMaxSize()) {
-        BackBar("Agent AI", onBack)
+        BackBar("ChatGPT i Claude", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = EDGE).padding(bottom = APART), Arrangement.spacedBy(GROUPS)) {
-            val mine = key
-            Text("Czat lub agent, któremu dasz dostęp, przeczyta Twoje sny i prześle je do dostawcy swojego modelu AI. Sama aplikacja nie korzysta z AI.", style = MaterialTheme.typography.bodyLarge)
+            Text("Czat, któremu dasz dostęp, przeczyta Twoje sny i prześle je do dostawcy swojego modelu AI. Sama aplikacja nie korzysta z AI.", style = MaterialTheme.typography.bodyLarge)
             Quiet("Niczego nie zmieni. Może tylko dodać propozycje, a Ty je przyjmiesz albo odrzucisz.")
-            Section("ChatGPT i Claude") {
-                Column(verticalArrangement = Arrangement.spacedBy(GROUPS)) {
-                    Text("W ustawieniach czatu dodaj własny serwer MCP z tym adresem i zaloguj się tym samym kontem Google. Klucz nie jest potrzebny.", style = MaterialTheme.typography.bodyLarge)
-                    Text(CHAT_ADDRESS, style = MaterialTheme.typography.titleMedium)
-                    OutlinedButton({ copyAddress(context) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Kopiuj adres") }
-                    val connected = chats
-                    if (connected != null && connected.isEmpty()) Quiet("Żaden czat nie jest połączony.")
-                    connected.orEmpty().forEach { chat ->
+            if (signedIn) Section("Połączone czaty") {
+                val connected = chats
+                when {
+                    connected == null && attempt.busy -> Quiet("Sprawdzam…")
+                    connected == null -> TextLink("Spróbuj ponownie", ::look)
+                    connected.isEmpty() -> Quiet("Żaden czat nie jest połączony.")
+                    else -> connected.forEach { chat ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(chat.name, style = MaterialTheme.typography.bodyLarge)
@@ -210,22 +202,35 @@ fun AgentScreen(sync: Sync, onBack: () -> Unit) {
                         }
                     }
                 }
+                Wrong(attempt.problem)
             }
-            Section("Inny agent, z kluczem") {}
-            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Text(agentPrompt(mine ?: "<TWÓJ_KLUCZ>"), Modifier.padding(GROUPS), style = MaterialTheme.typography.bodyMedium)
-            }
-            Wrong(attempt.problem)
-            when {
-                !signedIn -> Text("Klucz możesz utworzyć po zalogowaniu.", style = MaterialTheme.typography.bodyLarge)
-                mine != null -> {
-                    Button({ copyPrompt(context, agentPrompt(mine)) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Kopiuj prompt z kluczem") }
-                    TextButton({ resetting = true }, Modifier.fillMaxWidth(), enabled = !attempt.busy) { Text("Resetuj klucz") }
-                    Quiet("Każdy, kto ma ten klucz, może czytać Twój dziennik. Po zresetowaniu stary klucz przestaje działać.")
+            Section("Adres serwera MCP") {
+                Column(verticalArrangement = Arrangement.spacedBy(GROUPS)) {
+                    SelectionContainer { Text(CHAT_ADDRESS, style = MaterialTheme.typography.titleMedium) }
+                    Button({ copyAddress(context) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Kopiuj adres") }
+                    Quiet("Czat łączy się raz, w przeglądarce, najwygodniej na komputerze. Przyciski mogą nazywać się trochę inaczej niż poniżej.")
                 }
-                known -> Button({ attempt { key = sync.resetAgentKey() } }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !attempt.busy) { Text("Rozumiem, utwórz klucz") }
-                attempt.busy -> Quiet("Sprawdzam…")
-                else -> TextLink("Spróbuj ponownie", ::look)
+            }
+            Steps(
+                "Jak połączyć ChatGPT",
+                "Otwórz chatgpt.com/plugins.",
+                "Naciśnij „+”, a potem „Add custom MCP server”.",
+                "Wpisz nazwę, na przykład Atlas Wnętrza, a w polu „Server URL” wklej adres.",
+                "Jako sposób logowania wybierz OAuth. Jeśli pojawi się pytanie o rejestrację klienta, wybierz CIMD.",
+                "Potwierdź ostrzeżenie i naciśnij „Create as a plugin”, a potem zainstaluj wtyczkę.",
+                "Na stronie Atlasu naciśnij „Zezwól” i zaloguj się tym samym kontem Google co tutaj.",
+                "W rozmowie wpisz @ i wybierz tę wtyczkę.",
+            )
+            Steps(
+                "Jak połączyć Claude",
+                "Otwórz claude.ai/customize/connectors.",
+                "Naciśnij „+ Add”, a potem „Add custom connector”.",
+                "Wklej adres i zostaw logowanie OAuth. Na koniec naciśnij „Add”.",
+                "Na stronie Atlasu naciśnij „Zezwól” i zaloguj się tym samym kontem Google co tutaj.",
+                "W rozmowie naciśnij „+”, wybierz „Connectors” i włącz Atlas.",
+            )
+            Section("Na początek") {
+                Text("Zapytaj czat: „Ile snów mam w dzienniku Atlas Wnętrza i z jakiego okresu? Na razie niczego nie dodawaj”.", style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
@@ -237,12 +242,18 @@ fun AgentScreen(sync: Sync, onBack: () -> Unit) {
             title = { Text("Rozłączyć ${chat.name}?") }, text = { Text("Od razu straci dostęp do dziennika. To, co już przeczytał, zostaje w jego rozmowach.") },
         )
     }
-    if (resetting) AlertDialog(
-        { resetting = false },
-        { TextButton({ resetting = false; attempt { key = sync.resetAgentKey() } }) { Text("Resetuj") } },
-        dismissButton = { TextButton({ resetting = false }) { Text("Zostaw") } },
-        title = { Text("Zresetować klucz?") }, text = { Text("Agent, który używa obecnego klucza, straci dostęp, dopóki nie dasz mu nowego.") },
-    )
+}
+
+@Composable
+private fun Steps(title: String, vararg steps: String) = Section(title) {
+    Column(verticalArrangement = Arrangement.spacedBy(BESIDE)) {
+        steps.forEachIndexed { i, step ->
+            Row(horizontalArrangement = Arrangement.spacedBy(BESIDE)) {
+                Text("${i + 1}.", Modifier.widthIn(min = 20.dp), MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodyLarge)
+                Text(step, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
 }
 
 /** Where a chat finds the journal's tools; what it is told there is in `backend/skills/dreams/MCP.md`. */
@@ -250,10 +261,3 @@ private const val CHAT_ADDRESS = "${BuildConfig.API_URL}/mcp"
 
 private fun copyAddress(context: Context) =
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Adres dla czatu", CHAT_ADDRESS))
-
-/** Marked as sensitive, so that the phone doesn't show the key in its preview of what was copied. */
-private fun copyPrompt(context: Context, prompt: String) {
-    val clip = ClipData.newPlainText("Prompt dla agenta", prompt)
-    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-}

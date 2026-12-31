@@ -1,5 +1,5 @@
-//! The journal for chats (ChatGPT, Claude), over the Model Context Protocol. The tools do what an agent with a key can, by the
-//! same code: read, propose, and report ideas and bugs. Nothing here decides about proposals or changes the journal.
+//! The journal for chats (ChatGPT, Claude), over the Model Context Protocol. The tools read, propose,
+//! and report ideas and bugs. Nothing here decides about proposals or changes the journal.
 use std::sync::Arc;
 
 use axum::{
@@ -33,7 +33,7 @@ use crate::{
     extract::{Json, Path, Query},
 };
 
-/// The rules a chat gets with the tools; the same as in the guide for agents.
+/// The rules a chat gets with the tools.
 const RULES: &str = include_str!("../../skills/dreams/MCP.md");
 
 pub fn routes(state: &AppState) -> Router<AppState> {

@@ -123,7 +123,7 @@ jobs:
         run: |
           # The database password is made once on the server and never leaves it. Don't delete the dreams-db secret:
           # the database keeps the password it was created with.
-          # dreams-keys is made the same way: KEY_SECRET encrypts agent keys, BACKUP_PASSWORD the copies on the server.
+          # dreams-keys is made the same way: KEY_SECRET encrypts chats' requests for access, BACKUP_PASSWORD the copies on the server.
           ssh "debian@$VPS_HOST" \
             'export KUBECONFIG=$HOME/.kube/config
              # Before anything changes: k8s.yaml needs this, see "Middleware" there.
@@ -175,7 +175,7 @@ jobs:
         run: |
           api=https://dreams-api.walczaki.com
           curl -sf --retry 5 --retry-all-errors "$api/v1/auth/config" | jq -e '.google_client_id | length > 0' >/dev/null
-          for path in v1/me v1/me/agent-key v1/sync v1/journal v1/dream-proposals v1/reports; do
+          for path in v1/me v1/me/connections v1/sync v1/dream-proposals v1/reports; do
             code=$(curl -s --retry 5 -o /dev/null -w '%{http_code}' "$api/$path")
             echo "$path without a session: $code"
             [ "$code" = 401 ] || { echo "::error::$path gives $code without a session"; exit 1; }

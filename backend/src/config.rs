@@ -8,8 +8,8 @@ pub struct Config {
     pub google_client_id: Option<String>,
     /// Addresses of Google accounts that may sign in, separated by commas; without them, nobody can.
     pub allowed_emails: String,
-    /// 64 hex characters for encrypting agent keys. Without it a random one is used, and a key can't be shown after a
-    /// restart.
+    /// 64 hex characters for encrypting a chat's request for access. Without it a random one is used, and a request that
+    /// began before a restart has to start over.
     pub key_secret: Option<String>,
     /// PMO, the issue tracker that ideas and bugs go to; without its URL and key, reporting is unavailable.
     pub pmo_api_url: Option<String>,

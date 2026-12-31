@@ -1,4 +1,4 @@
-//! Ideas and bugs concerning the app itself, kept in PMO. Anyone signed in, or their agent, can report and see what others
+//! Ideas and bugs concerning the app itself, kept in PMO. Anyone signed in, or their chat, can report and see what others
 //! reported. Nothing of the journal is ever added to a report.
 use std::sync::Arc;
 
@@ -183,7 +183,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(created)))
 }
 
-/// The texts of a report. A chat sends just these; the app and agents also files.
+/// The texts of a report. A chat sends just these; the app also files.
 #[derive(Default, Deserialize)]
 pub struct Fields {
     #[serde(rename = "type")]

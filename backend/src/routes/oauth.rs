@@ -24,7 +24,7 @@ use crate::{
     oauth::{ACCESS_SECONDS, Client, Offer, allow, exchange, is_local, revoke},
 };
 
-/// The only thing to ask for: what an agent may do.
+/// The only thing to ask for: what a chat may do.
 pub const SCOPE: &str = "journal";
 const GOOGLE: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const COOKIE: &str = "__Host-dreams_oauth";

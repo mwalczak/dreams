@@ -214,17 +214,21 @@ class ScreensTest {
     }
 
     @Test
-    fun `the prompt for an agent has no key before signing in`() {
+    fun `the way to connect a chat is there with its address`() {
         await("Zapisz sen")
         tab("Ja")
         screen.onNodeWithText("Ustawienia").performScrollTo().performClick()
         await("Konto i synchronizacja")
         picture("14-ustawienia")
-        screen.onNodeWithText("Zobacz prompt i klucz").performScrollTo().performClick()
-        await("<TWÓJ_KLUCZ>")
-        screen.onNodeWithText("Kopiuj prompt z kluczem").assertDoesNotExist()
-        screen.onNodeWithText("Rozumiem, utwórz klucz").assertDoesNotExist()
-        picture("15-agent")
+        screen.onNodeWithText("Jak połączyć czat").performScrollTo().performClick()
+        await("Adres serwera MCP")
+        screen.onNodeWithText("Połączone czaty").assertDoesNotExist()
+        screen.onNodeWithText("Kopiuj adres").performScrollTo().performClick()
+        val copied = screen.activity.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text
+        assertEquals("${BuildConfig.API_URL}/mcp", copied)
+        picture("15-czaty")
+        screen.onNodeWithText("Na początek").performScrollTo()
+        picture("15-czaty-dalej")
     }
 
     @Test

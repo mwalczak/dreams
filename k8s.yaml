@@ -100,7 +100,7 @@ spec:
             # Who may sign in; an address taken off the list loses access at once.
             - name: ALLOWED_EMAILS
               valueFrom: { secretKeyRef: { name: dreams, key: ALLOWED_EMAILS } }
-            # Encrypts agent keys, so people can see theirs again; made once on the server by the deploy.
+            # Encrypts a chat's request for access on its way; made once on the server by the deploy.
             - name: KEY_SECRET
               valueFrom: { secretKeyRef: { name: dreams-keys, key: KEY_SECRET } }
             # Ideas and bugs reported through the API go to PMO. Empty values turn reporting off.

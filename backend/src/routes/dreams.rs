@@ -1,4 +1,4 @@
-//! Whole dreams proposed by a user's agent, one or many at once. They wait in a queue of their own (`dream_proposals`), and
+//! Whole dreams proposed by a user's chat, one or many at once. They wait in a queue of their own (`dream_proposals`), and
 //! only the user, signed in to the app, moves them to the journal or turns them down.
 use std::collections::{BTreeMap, HashMap, HashSet};
 

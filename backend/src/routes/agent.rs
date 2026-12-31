@@ -1,11 +1,11 @@
-//! What a user's AI agent can do: read the journal and propose additions, each of which waits for the user's decision in
-//! the app. The guide for agents is `skills/dreams/SKILL.md`.
-use std::collections::{BTreeMap, HashMap, HashSet};
+//! What a connected chat can do with the journal (`mcp.rs`): read it, and propose additions, each of which waits for the
+//! user's decision in the app.
+use std::collections::HashMap;
 
 use axum::extract::State;
-use chrono::{NaiveDate, Utc};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use uuid::Uuid;
 
 use super::sync::{lock, store, unlock};
@@ -13,59 +13,13 @@ use crate::{
     AppState,
     auth::Principal,
     error::{ApiError, ApiResult},
-    extract::{Json, Query},
+    extract::Json,
     records::{Body, Element, ElementKind, Feeling, Intensity, Note, NoteKind, Occurrence, Origin, Phase, Record},
 };
 
 const MAX_PROPOSALS: usize = 200;
 
-#[derive(Deserialize)]
-pub struct Days {
-    from: Option<NaiveDate>,
-    to: Option<NaiveDate>,
-}
-
-/// The journal by kinds of records, without what was deleted. With days, only what is about the dreams and days between
-/// them; elements always come whole.
-pub async fn journal(
-    State(state): State<AppState>,
-    user: Principal,
-    Query(days): Query<Days>,
-) -> ApiResult<Json<BTreeMap<String, Vec<Value>>>> {
-    let records = records(&mut *state.db.acquire().await?, user.id).await?;
-    // Dates as text compare like dates.
-    let (from, to) = (days.from.map(|d| d.to_string()), days.to.map(|d| d.to_string()));
-    let within = |r: &Record| {
-        r.body["day"].as_str().is_none_or(|day| {
-            from.as_deref().is_none_or(|from| day >= from) && to.as_deref().is_none_or(|to| day <= to)
-        })
-    };
-    let anchors: HashSet<String> = records
-        .iter()
-        .filter(|r| matches!(&*r.kind, "dream" | "check_in") && within(r))
-        .map(|r| r.id.to_string())
-        .collect();
-    let there = |r: &Record| {
-        let of = |field: &str| r.body[field].as_str().map(|id| anchors.contains(id));
-        match &*r.kind {
-            "dream" | "check_in" => within(r),
-            "element" => true,
-            // What is about a dream comes with it, whenever it was written.
-            _ => of("dream_id").or(of("check_in_id")).unwrap_or_else(|| within(r)),
-        }
-    };
-    let mut journal: BTreeMap<String, Vec<Value>> =
-        ["dreams", "notes", "feelings", "check_ins", "elements", "occurrences", "links"]
-            .map(|kind| (kind.to_owned(), Vec::new()))
-            .into();
-    for record in records.into_iter().filter(there) {
-        let mut body = record.body;
-        body["id"] = json!(record.id);
-        journal.entry(format!("{}s", record.kind)).or_default().push(body);
-    }
-    Ok(Json(journal))
-}
-
+/// The journal without what was deleted.
 pub async fn records(db: &mut sqlx::PgConnection, user: Uuid) -> sqlx::Result<Vec<Record>> {
     sqlx::query_as("SELECT * FROM records WHERE user_id = $1 AND deleted_at IS NULL ORDER BY revision")
         .bind(user)

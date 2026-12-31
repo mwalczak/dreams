@@ -10,8 +10,8 @@ API działa pod `https://dreams-api.walczaki.com`, na tym samym k3s co garden, w
   logować. Po ich zmianie trzeba uruchomić *Build and deploy* ręcznie. Usunięty adres traci wtedy dostęp od razu.
 - **Zgłoszenia** pomysłów i błędów aplikacji (`/v1/reports`) idą do PMO, projekt `DREAMS`. Służą do tego sekrety `PMO_API_URL`
   i `PMO_API_KEY`, czyli klucz aplikacji z PMO (`pmo_a_…`), nie osoby. Bez nich działa wszystko poza zgłoszeniami.
-- **Tworzone raz na serwerze** i niezapisane nigdzie indziej: `dreams-db` (hasło bazy), `dreams-keys` (`KEY_SECRET` kluczy
-  agentów i `BACKUP_PASSWORD` kopii) i `dreams-android-signing` (klucz podpisu aplikacji). Nie usuwaj ich.
+- **Tworzone raz na serwerze** i niezapisane nigdzie indziej: `dreams-db` (hasło bazy), `dreams-keys` (`KEY_SECRET` do logowania
+  czatów i `BACKUP_PASSWORD` kopii) i `dreams-android-signing` (klucz podpisu aplikacji). Nie usuwaj ich.
 - Do bazy mają dostęp tylko programy z przestrzeni `dreams`.
 
 ## Aplikacja

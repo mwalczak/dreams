@@ -43,7 +43,7 @@ impl ApiError {
             Self::Unauthorized => (
                 StatusCode::UNAUTHORIZED,
                 "unauthorized",
-                "missing, invalid or expired session or agent key; send `Authorization: Bearer <token>`".to_owned(),
+                "missing, invalid or expired session; send `Authorization: Bearer <token>`".to_owned(),
             ),
             Self::InvalidCredential(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m),
             Self::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", m),

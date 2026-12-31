@@ -106,9 +106,6 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
         _state.update { it.copy(account = null, expired = expired, proposed = 0) }
     }
 
-    suspend fun agentKey(): String? = asUser { api.agentKey(it) }
-    suspend fun resetAgentKey(): String? = asUser { api.resetAgentKey(it) }
-
     suspend fun chats(): List<Chat> = asUser { api.chats(it) }
     suspend fun disconnect(chat: Chat): List<Chat> = asUser { api.disconnect(it, chat.id); api.chats(it) }
 

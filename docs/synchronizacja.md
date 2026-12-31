@@ -9,7 +9,7 @@ Wdrożenie i kopie zapasowe opisuje [serwer.md](serwer.md).
 - Żaden tekst nie ginie przy konflikcie.
 - Każdy rekord należy do jednej osoby i serwer sprawdza to przy każdym zapytaniu.
 - Bez zalogowania serwer nie wydaje niczego z dziennika. Publiczne są tylko stan serwera, identyfikator klienta Google, samo
-  logowanie (także czatów, `/oauth`) i instrukcja dla agenta.
+  logowanie (także czatów, `/oauth`).
 
 ## Co ma każdy rekord (`Stamp`)
 
@@ -52,22 +52,14 @@ otwarty do wyjścia z aplikacji, żeby nie przepadł tekst w trakcie pisania.
 
 Jak w garden: aplikacja dostaje od Google token ID i wymienia go na sesję (`POST /v1/auth/google`). Serwer trzyma tylko
 skrót tokenu sesji. Różnica: wpuszczane są wyłącznie adresy z listy `ALLOWED_EMAILS`, bo to prywatna aplikacja. Lista jest sprawdzana przy każdym
-zapytaniu, więc usunięcie z niej kończy też trwające sesje i dostęp agenta.
+zapytaniu, więc usunięcie z niej kończy też trwające sesje i dostęp czatów.
 
-## Klucz i instrukcja dla agenta
+## Propozycje czatu
 
-ChatGPT i Claude łączą się inaczej, bez klucza: [mcp.md](mcp.md).
+ChatGPT i Claude łączą się przez MCP ([mcp.md](mcp.md)). Kluczy dla agentów nie ma od 31.12.2026: zastąpiło je to połączenie.
 
-Każda osoba może mieć jeden klucz dla własnego agenta AI, oglądany i resetowany w *Ja → Ustawienia → Agent AI* razem z gotowym
-promptem (`data/AgentPrompt.kt`).
-
-- `GET /v1/me/agent-key` pokazuje klucz, `POST /v1/me/agent-key` go resetuje; oba tylko z sesją aplikacji, nigdy z samym kluczem.
-- W bazie są tylko skrót klucza i kopia zaszyfrowana sekretem serwera `KEY_SECRET`.
-- Instrukcja dla agenta: `/skills/dreams/SKILL.md`.
-- Agent może tylko czytać dziennik (`GET /v1/journal`) i dodawać propozycje (`POST /v1/proposals`): wersję poprawioną,
-  interpretację, emocję, symbol. Propozycja nie liczy się w atlasie ani wyszukiwaniu, dopóki nie zostanie przyjęta.
-- Agent może też zaproponować całe nowe sny (`/v1/dream-proposals`); patrz niżej.
-- Klucz nie powstaje sam. Tworzy go użytkowniczka, po informacji, że agent prześle czytane sny do dostawcy swojego modelu.
+Czat może tylko czytać dziennik i dodawać propozycje: wersję poprawioną, interpretację, emocję, symbol albo cały nowy sen. Propozycja nie
+liczy się w atlasie ani wyszukiwaniu, dopóki nie zostanie przyjęta.
 
 ### Nowe sny od agenta
 
@@ -80,9 +72,9 @@ z dziennikiem, więc starsza wersja aplikacji też ich nie pomyli z zapisanymi. 
 - **Decyzja** (`POST /v1/dream-proposals/decisions`) wymaga sesji aplikacji. Przyjęty sen powstaje na serwerze jako nowe rekordy i
   przychodzi na telefon ze zwykłą synchronizacją. Dodatki, które odznaczono, nie powstają.
 - **Po decyzji** treść znika z kolejki. Zostaje ślad: źródło, identyfikator, wynik i `dream_id` przyjętego snu.
-- Źródło jest widoczne w kolejce, a po przyjęciu tylko w API; na ekranie snu go nie ma.
+- Źródło jest widoczne w kolejce, a po przyjęciu tylko w bazie i dla czatu; na ekranie snu go nie ma.
 
 ## Kto może przeczytać sny
 
-Decyzja z 30.12.2026: szyfrowanie po stronie serwera, nie od końca do końca. Telefon można wymienić samym logowaniem, a agent
+Decyzja z 30.12.2026: szyfrowanie po stronie serwera, nie od końca do końca. Telefon można wymienić samym logowaniem, a czat
 działa przez API. Osoba z dostępem do serwera może technicznie odczytać treść.

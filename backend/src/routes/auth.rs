@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
-    auth::{self, AgentKey, Principal, Session, SignedInUser},
+    auth::{self, Principal, Session, SignedInUser},
     error::{ApiError, ApiResult},
     extract::Json,
     google::{GoogleUser, VerifyError},
@@ -102,15 +102,4 @@ pub async fn sign_out(State(state): State<AppState>, user: SignedInUser) -> ApiR
 pub async fn me(State(state): State<AppState>, user: Principal) -> ApiResult<Json<User>> {
     let me = sqlx::query_as("SELECT id, email, name FROM users WHERE id = $1").bind(user.id).fetch_one(&state.db);
     Ok(Json(me.await?))
-}
-
-pub async fn agent_key(State(state): State<AppState>, user: SignedInUser) -> ApiResult<Json<AgentKey>> {
-    Ok(Json(auth::agent_key(&mut *state.db.acquire().await?, &state.sealer, user.id).await?))
-}
-
-pub async fn reset_agent_key(State(state): State<AppState>, user: SignedInUser) -> ApiResult<Json<AgentKey>> {
-    let mut tx = state.db.begin().await?;
-    let key = auth::reset_agent_key(&mut tx, &state.sealer, user.id).await?;
-    tx.commit().await?;
-    Ok(Json(key))
 }

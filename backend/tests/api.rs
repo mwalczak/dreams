@@ -101,6 +101,17 @@ impl TestApp {
         answer["session"]["token"].as_str().unwrap().to_owned()
     }
 
+    /// What is in the journal, by kinds of records.
+    async fn journal(&self, token: &str) -> Value {
+        let mut journal = json!({ "dreams": [], "notes": [], "feelings": [], "elements": [], "occurrences": [] });
+        for record in self.get("/v1/sync", token).await["records"].as_array().unwrap() {
+            let mut body = record["body"].clone();
+            body["id"] = record["id"].clone();
+            journal[format!("{}s", record["kind"].as_str().unwrap())].as_array_mut().unwrap().push(body);
+        }
+        journal
+    }
+
     async fn push(&self, token: &str, records: Value) -> Value {
         self.post("/v1/sync", token, json!({ "records": records })).await
     }
@@ -172,14 +183,9 @@ async fn nothing_private_without_signing_in(db: PgPool) {
     app.push(&ola, json!([dream(DREAM, 0, "Las", "Idę przez las.")])).await;
     for (method, path) in [
         (Method::GET, "/v1/me"),
-        (Method::GET, "/v1/me/agent-key"),
-        (Method::POST, "/v1/me/agent-key"),
         (Method::GET, "/v1/sync"),
         (Method::POST, "/v1/sync"),
-        (Method::GET, "/v1/journal"),
-        (Method::POST, "/v1/proposals"),
         (Method::GET, "/v1/dream-proposals"),
-        (Method::POST, "/v1/dream-proposals"),
         (Method::GET, "/v1/dream-proposals/report"),
         (Method::POST, "/v1/dream-proposals/decisions"),
         (Method::GET, "/v1/reports"),
@@ -192,7 +198,7 @@ async fn nothing_private_without_signing_in(db: PgPool) {
         (Method::GET, "/mcp"),
         (Method::POST, "/mcp"),
     ] {
-        for token in ["", "dreams_wrong", "dreams_agent_wrong"] {
+        for token in ["", "dreams_wrong"] {
             let (status, body) = app.call(method.clone(), path, token, json!({})).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
             assert!(!body.to_string().contains("las"));
@@ -209,15 +215,15 @@ async fn journals_are_apart(db: PgPool) {
     app.push(&ola, json!([dream(DREAM, 0, "Las", "Idę przez las.")])).await;
     assert_eq!(app.get("/v1/sync", &jan).await["records"], json!([]));
 
-    // The same id in another account is another record, and an agent can't reach over either.
+    // The same id in another account is another record, and a chat can't reach over either.
     let answer = app.push(&jan, json!([dream(DREAM, 1, "Moje", "Mój sen")])).await;
     assert_eq!(answer["conflicts"], json!([]));
     assert_eq!(app.get("/v1/sync", &ola).await["records"][0]["body"]["title"], "Las");
     app.push(&ola, json!([dream(OTHER, 0, "Rzeka", "Płynę.")])).await;
-    let key = app.post("/v1/me/agent-key", &jan, Value::Null).await["key"].as_str().unwrap().to_owned();
-    assert_eq!(app.get("/v1/journal", &key).await["dreams"].as_array().unwrap().len(), 1);
+    let (chat, _) = app.connect("jan@example.com").await;
+    assert_eq!(app.tool(&chat, "journal_overview", json!({})).await.unwrap()["dreams"], 1);
     let proposal = json!({ "proposals": [{ "dream_id": OTHER, "type": "interpretation", "text": "x" }] });
-    assert_eq!(app.call(Method::POST, "/v1/proposals", &key, proposal).await.0, StatusCode::BAD_REQUEST);
+    assert!(app.tool(&chat, "propose_additions", proposal).await.unwrap_err().contains("there is no dream"));
 }
 
 #[sqlx::test]
@@ -310,40 +316,7 @@ async fn long_journals_come_in_parts(db: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_agent_key_is_made_on_request_and_can_be_reset(db: PgPool) {
-    let app = TestApp::new(db);
-    let ola = app.sign_in("ola@example.com").await;
-    assert_eq!(app.get("/v1/me/agent-key", &ola).await["key"], Value::Null, "looking makes none");
-    let first = app.post("/v1/me/agent-key", &ola, Value::Null).await["key"].as_str().unwrap().to_owned();
-    assert_eq!(app.get("/v1/me/agent-key", &ola).await["key"], *first);
-    app.get("/v1/journal", &first).await;
-
-    // It is not a session: no key, no signing out, no writing of the journal itself.
-    for (method, path) in [
-        (Method::GET, "/v1/me/agent-key"),
-        (Method::POST, "/v1/me/agent-key"),
-        (Method::POST, "/v1/auth/sign-out"),
-        (Method::GET, "/v1/sync"),
-        (Method::POST, "/v1/sync"),
-        (Method::POST, "/v1/dream-proposals/decisions"),
-    ] {
-        assert_eq!(app.call(method, path, &first, json!({ "records": [] })).await.0, StatusCode::FORBIDDEN, "{path}");
-    }
-
-    let second = app.post("/v1/me/agent-key", &ola, Value::Null).await["key"].as_str().unwrap().to_owned();
-    assert_ne!(first, second);
-    assert_eq!(app.call(Method::GET, "/v1/journal", &first, Value::Null).await.0, StatusCode::UNAUTHORIZED);
-    app.get("/v1/journal", &second).await;
-    let plain: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_keys WHERE sealed = convert_to($1, 'UTF8')")
-        .bind(&second)
-        .fetch_one(&app.db)
-        .await
-        .unwrap();
-    assert_eq!(plain, 0);
-}
-
-#[sqlx::test]
-async fn an_agent_only_proposes(db: PgPool) {
+async fn a_chat_only_proposes(db: PgPool) {
     let app = TestApp::new(db);
     let ola = app.sign_in("ola@example.com").await;
     let water = "00000000-0000-4000-8000-0000000000aa";
@@ -352,7 +325,7 @@ async fn an_agent_only_proposes(db: PgPool) {
         record(OTHER, 0, "dream", json!({ "kind": "not_remembered", "recall": null, "day": "2026-11-02", "day_certain": true, "title": null, "original": "" })),
         record(water, 0, "element", json!({ "kind": "symbol", "name": "Woda" })),
     ])).await;
-    let key = app.post("/v1/me/agent-key", &ola, Value::Null).await["key"].as_str().unwrap().to_owned();
+    let (chat, _) = app.connect("ola@example.com").await;
 
     let proposals = json!({ "proposals": [
         { "dream_id": DREAM, "type": "interpretation", "text": "Może chodzi o drogę." },
@@ -360,8 +333,14 @@ async fn an_agent_only_proposes(db: PgPool) {
         { "dream_id": DREAM, "type": "element", "kind": "symbol", "name": "woda" },
         { "dream_id": DREAM, "type": "element", "kind": "place", "name": "las" },
     ] });
-    assert_eq!(app.post("/v1/proposals", &key, proposals.clone()).await, json!({ "proposed": 4, "already_there": 0 }));
-    assert_eq!(app.post("/v1/proposals", &key, proposals).await, json!({ "proposed": 0, "already_there": 4 }));
+    assert_eq!(
+        app.tool(&chat, "propose_additions", proposals.clone()).await.unwrap(),
+        json!({ "proposed": 4, "already_there": 0 })
+    );
+    assert_eq!(
+        app.tool(&chat, "propose_additions", proposals).await.unwrap(),
+        json!({ "proposed": 0, "already_there": 4 })
+    );
 
     // The phone gets them as records like any others, marked.
     let new = app.get("/v1/sync?since=3", &ola).await;
@@ -382,16 +361,11 @@ async fn an_agent_only_proposes(db: PgPool) {
         let mut bad = what.clone();
         bad["dream_id"] = json!(dream);
         let good = json!({ "dream_id": DREAM, "type": "edited", "text": "Dobre" });
-        let (status, _) = app.call(Method::POST, "/v1/proposals", &key, json!({ "proposals": [good, bad] })).await;
-        assert!(status.is_client_error(), "{what}");
+        let answer = app.tool(&chat, "propose_additions", json!({ "proposals": [good, bad] })).await;
+        assert!(answer.is_err(), "{what}");
     }
-    let journal = app.get("/v1/journal", &key).await;
+    let journal = app.journal(&ola).await;
     assert_eq!(journal["notes"].as_array().unwrap().len(), 1, "a refused set adds nothing");
-
-    let november = app.get("/v1/journal?from=2026-11-01&to=2026-11-30", &key).await;
-    assert_eq!((november["dreams"][0]["id"].as_str(), &november["notes"]), (Some(OTHER), &json!([])));
-    let december = app.get("/v1/journal?from=2026-12-01", &key).await;
-    assert_eq!((december["dreams"].as_array().unwrap().len(), december["feelings"].as_array().unwrap().len()), (1, 1));
 }
 
 /// An entry of an import: a dream with all that can belong to it.
@@ -415,10 +389,6 @@ fn full(external_id: &str, original: &str) -> Value {
     })
 }
 
-async fn agent_of(app: &TestApp, token: &str) -> String {
-    app.post("/v1/me/agent-key", token, Value::Null).await["key"].as_str().unwrap().to_owned()
-}
-
 #[sqlx::test]
 async fn proposed_dreams_wait_apart_until_the_user_decides(db: PgPool) {
     let app = TestApp::new(db.clone());
@@ -432,36 +402,36 @@ async fn proposed_dreams_wait_apart_until_the_user_decides(db: PgPool) {
         ]),
     )
     .await;
-    let key = agent_of(&app, &ola).await;
+    let (chat, _) = app.connect("ola@example.com").await;
     let before = app.get("/v1/sync", &ola).await;
 
     let night = json!({ "source": "Zeszyt 2019", "external_id": "2", "kind": "not_remembered", "day": "2019-03-03", "day_certain": true });
     let import = json!({ "dreams": [full("1", "  Idę  przez las.\n"), night, full("3", "Coś zupełnie innego.")] });
     let mut dry = import.clone();
     dry["dry_run"] = json!(true);
-    let checked = app.post("/v1/dream-proposals", &key, dry).await;
+    let checked = app.tool(&chat, "propose_dreams", dry).await.unwrap();
     assert_eq!((&checked["summary"]["proposed"], &checked["results"][0]["id"]), (&json!(3), &Value::Null));
     assert_eq!(checked["results"][0]["preview"]["title"], "Las");
-    assert_eq!(app.get("/v1/dream-proposals", &key).await["items"], json!([]), "a dry run saves nothing");
+    assert_eq!(app.get("/v1/dream-proposals", &ola).await["items"], json!([]), "a dry run saves nothing");
 
-    let answer = app.post("/v1/dream-proposals", &key, import.clone()).await;
+    let answer = app.tool(&chat, "propose_dreams", import.clone()).await.unwrap();
     assert_eq!(
         answer["summary"],
         json!({ "received": 3, "proposed": 3, "already_there": 0, "invalid": 0, "with_possible_duplicates": 0 })
     );
-    let again = app.post("/v1/dream-proposals", &key, import.clone()).await;
+    let again = app.tool(&chat, "propose_dreams", import.clone()).await.unwrap();
     assert_eq!((&again["summary"]["already_there"], &again["results"][0]["same_content"]), (&json!(3), &json!(true)));
     let mut changed = full("1", "Podmieniony tekst");
     changed["title"] = Value::Null;
-    let other = app.post("/v1/dream-proposals", &key, json!({ "dreams": [changed] })).await;
+    let other = app.tool(&chat, "propose_dreams", json!({ "dreams": [changed] })).await.unwrap();
     assert_eq!(
         (&other["results"][0]["outcome"], &other["results"][0]["same_content"]),
         (&json!("already_there"), &json!(false))
     );
 
-    // Nothing of it is in the journal, for the phone or for the agent.
+    // Nothing of it is in the journal, for the phone or for the chat.
     assert_eq!(app.get("/v1/sync", &ola).await, before);
-    assert_eq!(app.get("/v1/journal", &key).await["dreams"].as_array().unwrap().len(), 1);
+    assert_eq!(app.journal(&ola).await["dreams"].as_array().unwrap().len(), 1);
     let queue = app.get("/v1/dream-proposals", &ola).await;
     let ids: Vec<&str> = queue["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
     assert_eq!(queue["items"][0]["entry"]["original"], "  Idę  przez las.\n", "to the letter");
@@ -475,8 +445,8 @@ async fn proposed_dreams_wait_apart_until_the_user_decides(db: PgPool) {
         "accept": [{ "id": ids[0], "without": { "notes": [3], "elements": [2] } }, { "id": ids[1] }], "reject": [ids[2]],
     });
     assert_eq!(
-        app.call(Method::POST, "/v1/dream-proposals/decisions", &key, decision.clone()).await.0,
-        StatusCode::FORBIDDEN
+        app.call(Method::POST, "/v1/dream-proposals/decisions", &chat, decision.clone()).await.0,
+        StatusCode::UNAUTHORIZED
     );
     let decided = app.post("/v1/dream-proposals/decisions", &ola, decision.clone()).await;
     assert_eq!((decided["accepted"].as_array().unwrap().len(), &decided["rejected"]), (2, &json!([ids[2]])));
@@ -487,7 +457,7 @@ async fn proposed_dreams_wait_apart_until_the_user_decides(db: PgPool) {
     assert_eq!(turned["decided_before"], json!([ids[2], ids[0]]));
 
     let id = &decided["accepted"][0]["dream_id"];
-    let journal = app.get("/v1/journal", &key).await;
+    let journal = app.journal(&ola).await;
     let of = |kind: &str| -> Vec<Value> {
         journal[kind].as_array().unwrap().iter().filter(|r| r["dream_id"] == *id).cloned().collect()
     };
@@ -521,14 +491,14 @@ async fn proposed_dreams_wait_apart_until_the_user_decides(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(left, 0);
-    let once_more = app.post("/v1/dream-proposals", &key, import).await;
+    let once_more = app.tool(&chat, "propose_dreams", import).await.unwrap();
     let statuses: Vec<_> = once_more["results"].as_array().unwrap().iter().map(|r| r["status"].clone()).collect();
     assert_eq!(json!(statuses), json!(["accepted", "accepted", "rejected"]), "nothing comes back");
     assert_eq!(
-        app.get("/v1/dream-proposals/report", &key).await["sources"]["Zeszyt 2019"],
+        app.get("/v1/dream-proposals/report", &ola).await["sources"]["Zeszyt 2019"],
         json!({ "waiting": 0, "accepted": 2, "rejected": 1 })
     );
-    assert_eq!(app.get("/v1/dream-proposals?status=accepted", &key).await["items"][0]["dream_id"], *id);
+    assert_eq!(app.get("/v1/dream-proposals?status=accepted", &ola).await["items"][0]["dream_id"], *id);
 }
 
 #[sqlx::test]
@@ -536,7 +506,7 @@ async fn an_import_tells_what_is_wrong_and_what_looks_the_same(db: PgPool) {
     let app = TestApp::new(db);
     let (ola, jan) = (app.sign_in("ola@example.com").await, app.sign_in("jan@example.com").await);
     app.push(&ola, json!([dream(DREAM, 0, "Las", "Idę przez las.")])).await;
-    let key = agent_of(&app, &ola).await;
+    let (chat, _) = app.connect("ola@example.com").await;
 
     let with = |changes: Value| {
         let mut entry = full("x", "Tekst");
@@ -572,7 +542,7 @@ async fn an_import_tells_what_is_wrong_and_what_looks_the_same(db: PgPool) {
         full("2", "Jeszcze inny"),
         full("3", "inny sen."),
     ]);
-    let answer = app.post("/v1/dream-proposals", &key, json!({ "dreams": dreams })).await;
+    let answer = app.tool(&chat, "propose_dreams", json!({ "dreams": dreams })).await.unwrap();
     let results = answer["results"].as_array().unwrap();
     for (sent, result) in bad.iter().zip(results) {
         assert_eq!(
@@ -605,7 +575,7 @@ async fn an_import_tells_what_is_wrong_and_what_looks_the_same(db: PgPool) {
     let foreign = json!({ "accept": [{ "id": after }] });
     assert_eq!(app.call(Method::POST, "/v1/dream-proposals/decisions", &jan, foreign).await.0, StatusCode::NOT_FOUND);
     let many = json!({ "dreams": vec![full("y", "x"); 101] });
-    assert_eq!(app.call(Method::POST, "/v1/dream-proposals", &key, many).await.0, StatusCode::BAD_REQUEST);
+    assert!(app.tool(&chat, "propose_dreams", many).await.is_err());
 }
 
 /// Stands in for PMO, recording what it receives as (method and path, body).
@@ -806,9 +776,10 @@ async fn reports_are_sent_as_the_signed_in_user(db: PgPool) {
     }
     assert!(pmo.take_calls().is_empty(), "nothing invalid reaches PMO");
 
-    // Their agent reports in their name too.
-    let key = app.post("/v1/me/agent-key", ola, Value::Null).await["key"].as_str().unwrap().to_owned();
-    assert_eq!(app.report(&key, &texts, &[]).await.0, StatusCode::CREATED);
+    // Their chat reports in their name too.
+    let (chat, _) = app.connect("ola@example.com").await;
+    let report = json!({ "type": "idea", "title": "Tryb ciemny", "platform": "android" });
+    app.tool(&chat, "report_idea_or_bug", report).await.unwrap();
     assert!(pmo.take_calls()[0].1.contains("ola@example.com"));
 }
 
@@ -854,10 +825,6 @@ async fn open_pages_tell_nothing_private(db: PgPool) {
     let app = TestApp::new(db);
     assert_eq!(app.get("/healthz", "").await, json!({ "status": "ok" }));
     assert_eq!(app.get("/v1/auth/config", "").await, json!({ "google_client_id": CLIENT_ID }));
-    let request = Request::get("/skills/dreams/SKILL.md").body(Body::empty()).unwrap();
-    let guide = app.router.clone().oneshot(request).await.unwrap().into_body().collect().await.unwrap().to_bytes();
-    let guide = String::from_utf8(guide.to_vec()).unwrap();
-    assert!(guide.contains("https://dreams.test") && !guide.contains("<API_URL>"));
 }
 
 #[tokio::test]
@@ -1075,11 +1042,10 @@ async fn a_chats_access_is_renewed_and_ended(db: PgPool) {
     let (access, refresh) = app.connect("ola@example.com").await;
 
     // It opens only /mcp, and nothing else opens /mcp.
-    for path in ["/v1/journal", "/v1/sync", "/v1/me", "/v1/me/connections"] {
+    for path in ["/v1/dream-proposals", "/v1/sync", "/v1/me", "/v1/me/connections"] {
         assert_eq!(app.call(Method::GET, path, &access, Value::Null).await.0, StatusCode::UNAUTHORIZED, "{path}");
     }
-    let key = app.post("/v1/me/agent-key", &ola, Value::Null).await["key"].as_str().unwrap().to_owned();
-    for other in [&ola, &key, &refresh] {
+    for other in [&ola, &refresh] {
         assert_eq!(app.mcp(other, "tools/list", json!({})).await.0, StatusCode::UNAUTHORIZED);
     }
 

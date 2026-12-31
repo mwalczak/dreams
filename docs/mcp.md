@@ -1,15 +1,16 @@
 # ChatGPT i Claude (MCP)
 
 Pod `https://dreams-api.walczaki.com/mcp` działa serwer [MCP](https://modelcontextprotocol.io). Czat, który użytkowniczka połączy ze
-swoim kontem, czyta dziennik i dodaje propozycje, bez klucza i bez promptu.
+swoim kontem, czyta dziennik i dodaje propozycje. To jedyna droga dla AI: kluczy dla agentów nie ma.
 
 ## Połączenie
 
 1. W ustawieniach czatu dodać własny serwer MCP (*custom connector*) z adresem `https://dreams-api.walczaki.com/mcp` i logowaniem OAuth.
-   W Claude jest to w *Connectors*; w ChatGPT zależy to od planu i wymaga trybu dewelopera.
+   W Claude: <https://claude.ai/customize/connectors>, *+ Add → Add custom connector*. W ChatGPT: <https://chatgpt.com/plugins>,
+   *+ → Add custom MCP server*; zależy to od planu.
 2. Na stronie Atlasu wybrać *Zezwól* i zalogować się tym samym kontem Google co w aplikacji.
 
-Połączone czaty widać w aplikacji w *Ja → Ustawienia → Agent AI*. *Rozłącz* odbiera dostęp od razu.
+Te same kroki i adres pokazuje aplikacja w *Ja → Ustawienia → ChatGPT i Claude* (`ui/Account.kt`). Tam też widać połączone czaty. *Rozłącz* odbiera dostęp od razu.
 
 W Claude Code: `claude mcp add --transport http atlas https://dreams-api.walczaki.com/mcp`, potem `/mcp`.
 
@@ -22,8 +23,8 @@ W Claude Code: `claude mcp add --transport http atlas https://dreams-api.walczak
 | `propose_dreams`, `list_proposed_dreams` | Proponuje całe nowe sny i sprawdza, co się z nimi stało |
 | `search_reports`, `read_report_comments`, `report_idea_or_bug` | Zgłoszenia pomysłów i błędów aplikacji |
 
-To samo, co agent z kluczem, i tym samym kodem. Propozycje czekają w aplikacji. Przyjmowania, zmiany ani usuwania zapisów w MCP nie
-ma. Zasady dla czatu są w `backend/skills/dreams/MCP.md`; przy zmianie popraw też `SKILL.md`.
+Propozycje czekają w aplikacji. Przyjmowania, zmiany ani usuwania zapisów w MCP nie
+ma. Zasady dla czatu są w `backend/skills/dreams/MCP.md`.
 
 ## Logowanie
 

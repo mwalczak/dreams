@@ -24,15 +24,15 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
-    /// Public base URL of the API, for the guide for agents.
+    /// Public base URL of the API, which chats connect to.
     pub public_url: Option<String>,
     /// Who may use the API (`ALLOWED_EMAILS`).
     pub allowed: auth::AllowedEmails,
-    /// Requests per session or agent key per minute.
+    /// Requests per session or chat per minute.
     pub rate_limiter: Arc<ratelimit::RateLimiter>,
     /// Sign-in with Google; `None` when `GOOGLE_CLIENT_ID` is not set.
     pub google: Option<Arc<google::GoogleAuth>>,
-    /// Encrypts agent keys, so people can see theirs again (`KEY_SECRET`).
+    /// Encrypts a chat's request for access on its way (`KEY_SECRET`).
     pub sealer: sealed::Sealer,
     /// Where reports go; `None` when `PMO_API_URL` or `PMO_API_KEY` is not set.
     pub pmo: Option<Arc<pmo::Pmo>>,

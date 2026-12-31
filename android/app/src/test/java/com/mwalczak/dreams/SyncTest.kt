@@ -79,7 +79,6 @@ internal class FakeServer : Dispatcher() {
         return when {
             path == "/v1/me/connections" -> answer(chats.joinToString(",", "[", "]") { """{"id":"$it","name":"ChatGPT","connected_at":"2026-12-31T08:00:00.123456Z","last_used_at":null}""" })
             request.method == "DELETE" -> { chats -= path.substringAfterLast('/'); MockResponse(204) }
-            path == "/v1/me/agent-key" -> answer("""{"key":${if (request.method == "POST") "\"dreams_agent_x\"" else "null"},"created_at":null}""")
             path == "/v1/dream-proposals/report" -> answer("""{"total":{"waiting":${proposed.size},"accepted":0,"rejected":0},"sources":{}}""")
             path == "/v1/dream-proposals/decisions" -> {
                 val new = wire.decodeFromString<Decisions>(request.body!!.utf8())
@@ -218,7 +217,7 @@ class SyncTest {
         assertFalse(server.records.values.any { it.deletedAt != null && it.body != JsonNull })
     }
 
-    /** With the true API: DREAMS_TEST_API has its address and DREAMS_TEST_TOKEN a session of a new user. */
+    /** With the true API: DREAMS_TEST_API has its address DREAMS_TEST_TOKEN a session of a new user and DREAMS_TEST_CHAT the token of their chat. */
     @Test
     fun real() = runBlocking {
         val url = System.getenv("DREAMS_TEST_API")
@@ -250,17 +249,14 @@ class SyncTest {
         b.second.run()
         same(a.first, b.first)
         assertNull(b.first.journal().dream(id))
-        assertNull(a.second.agentKey())
-        val key = a.second.resetAgentKey()!!
-        assertTrue(key.startsWith("dreams_agent_"))
 
-        // The agent proposes whole dreams, and they come to both phones when accepted on one.
+        // A chat proposes whole dreams, and they come to both phones when accepted on one.
         val (one, two) = listOf("Sad z latarniami", "Pociąg bez okien").mapIndexed { i, title ->
             proposedDream("$i", title, "Tekst: $title").second.jsonObject.run { JsonObject(getValue("entry").jsonObject + mapOf("source" to getValue("source"), "external_id" to getValue("external_id"))) }
         }
-        val request = okhttp3.Request.Builder().url("$url/v1/dream-proposals").header("Authorization", "Bearer $key")
-            .post("""{"dreams":[$one,$two]}""".toRequestBody("application/json".toMediaType())).build()
-        okhttp3.OkHttpClient().newCall(request).execute().use { assertTrue(it.body.string().contains("\"proposed\":2")) }
+        val request = okhttp3.Request.Builder().url("$url/mcp").header("Authorization", "Bearer ${System.getenv("DREAMS_TEST_CHAT")}").header("Accept", "application/json, text/event-stream")
+            .post("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_dreams","arguments":{"dreams":[$one,$two]}}}""".toRequestBody("application/json".toMediaType())).build()
+        okhttp3.OkHttpClient().newCall(request).execute().use { assertTrue(it.body.string().contains("""\"proposed\":2""")) }
         a.second.run()
         assertEquals(2, a.second.state.value.proposed)
         val waiting = a.second.proposedDreams()
@@ -364,13 +360,10 @@ class SyncTest {
     }
 
     @Test
-    fun `the session is there after a restart, and a key only when asked for`() = runBlocking {
+    fun `the session is there after a restart`() = runBlocking {
         val phone = Phone().signIn()
-        assertNull(phone.sync.agentKey())
-        assertEquals("dreams_agent_x", phone.sync.resetAgentKey())
         val again = Sync(phone.db, phone.store, Api(web.url("/").toString().trimEnd('/')), phone.secrets, scope)
         assertEquals(Account("ola", "ola@example.com"), again.state.value.account)
-        assertNull(again.agentKey())
     }
 
     @Test

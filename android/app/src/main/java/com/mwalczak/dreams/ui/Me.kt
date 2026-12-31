@@ -78,7 +78,7 @@ fun ModuleScreen(module: Module, onBack: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(settings: Settings, sync: Sync, updater: Updater, updateNotice: UpdateNotice, onAgent: () -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(settings: Settings, sync: Sync, updater: Updater, updateNotice: UpdateNotice, onChats: () -> Unit, onBack: () -> Unit) {
     val look by settings.look.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         BackBar("Ustawienia", onBack)
@@ -89,9 +89,9 @@ fun SettingsScreen(settings: Settings, sync: Sync, updater: Updater, updateNotic
                 if (BuildConfig.DEBUG) Quiet("To wersja testowa z wymyślonymi snami. Nie zapisuj w niej prawdziwych.", Modifier.padding(top = BESIDE))
             }
             SyncSection(sync) { settings.tryOut(false); sync.lock() }
-            Section("Agent AI") {
-                Quiet("Prompt dla Twojego własnego agenta. Sama aplikacja nie korzysta z AI.")
-                TextLink("Zobacz prompt i klucz", onAgent)
+            Section("ChatGPT i Claude") {
+                Quiet("Możesz dać czatowi dostęp do dziennika. Sama aplikacja nie korzysta z AI.")
+                TextLink("Jak połączyć czat", onChats)
             }
             VersionSection(updater, updateNotice)
         }
