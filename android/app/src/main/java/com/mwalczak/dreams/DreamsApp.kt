@@ -14,6 +14,9 @@ import com.mwalczak.dreams.data.Settings
 import com.mwalczak.dreams.data.Sync
 import com.mwalczak.dreams.data.openEncrypted
 import com.mwalczak.dreams.data.sampleJournal
+import com.mwalczak.dreams.update.Releases
+import com.mwalczak.dreams.update.UpdateNotice
+import com.mwalczak.dreams.update.Updater
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,17 +36,24 @@ sealed interface Opened {
 open class DreamsApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     lateinit var settings: Settings private set
+    lateinit var updater: Updater private set
+    lateinit var updateNotice: UpdateNotice private set
     private val _opened = MutableStateFlow<Opened>(Opened.NotYet)
     val opened: StateFlow<Opened> = _opened
 
     // Tests on a computer have neither a secure key store nor the library that encrypts.
     protected open val apiUrl: String get() = BuildConfig.API_URL
+    protected open val build: Int get() = BuildConfig.BUILD
+    protected open val latestReleaseUrl: String get() = Releases.LATEST
     protected open val seal: Seal get() = KeystoreSeal
     protected open fun open(secrets: Secrets): JournalDatabase = openEncrypted(this, secrets)
 
     override fun onCreate() {
         super.onCreate()
         settings = Settings(this)
+        updater = Updater(this, scope, build, latestReleaseUrl)
+        updateNotice = UpdateNotice(this, updater)
+        scope.launch { updateNotice.start() }
         scope.launch(Dispatchers.IO) {
             _opened.value = try {
                 val secrets = Secrets(this@DreamsApp, seal)

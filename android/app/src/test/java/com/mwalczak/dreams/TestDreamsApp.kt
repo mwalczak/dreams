@@ -22,7 +22,7 @@ object NoSeal : Seal {
     override fun open(closed: ByteArray) = closed
 }
 
-class TestDreamsApp : DreamsApp() {
+open class TestDreamsApp : DreamsApp() {
     /** In place of the real server. */
     val web by lazy { MockWebServer().apply { start() } }
     override val apiUrl get() = web.url("/").toString().trimEnd('/')

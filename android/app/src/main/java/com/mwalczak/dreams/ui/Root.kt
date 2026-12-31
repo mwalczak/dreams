@@ -1,6 +1,7 @@
 package com.mwalczak.dreams.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,8 @@ import com.mwalczak.dreams.data.EntryKind
 import com.mwalczak.dreams.data.JournalStore
 import com.mwalczak.dreams.data.Settings
 import com.mwalczak.dreams.data.Sync
+import com.mwalczak.dreams.update.UpdateNotice
+import com.mwalczak.dreams.update.Updater
 import kotlin.reflect.KClass
 import kotlinx.serialization.Serializable
 
@@ -62,24 +65,28 @@ private val TABS = listOf(
 )
 
 @Composable
-fun Root(store: JournalStore, sync: Sync, settings: Settings, nav: NavHostController = rememberNavController()) {
+fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, updateNotice: UpdateNotice, nav: NavHostController = rememberNavController()) {
     val journal by store.journal.collectAsStateWithLifecycle()
     val synced by sync.state.collectAsStateWithLifecycle()
     val entry by nav.currentBackStackEntryAsState()
     val tab = TABS.find { entry?.destination?.hasRoute(it.type) == true }
+    AskForNotices(updater, updateNotice)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         // Only on the four main screens: the others need the room.
         bottomBar = {
-            if (tab != null) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                TABS.forEach { one ->
-                    NavigationBarItem(
-                        one == tab,
-                        { nav.navigate(one.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
-                        { Icon(one.icon, null) }, label = { Text(one.label) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer, selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer, selectedTextColor = MaterialTheme.colorScheme.onSurface),
-                    )
+            if (tab != null) Column {
+                UpdateBanner(updater)
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                    TABS.forEach { one ->
+                        NavigationBarItem(
+                            one == tab,
+                            { nav.navigate(one.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
+                            { Icon(one.icon, null) }, label = { Text(one.label) },
+                            colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer, selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer, selectedTextColor = MaterialTheme.colorScheme.onSurface),
+                        )
+                    }
                 }
             }
         },
@@ -105,7 +112,7 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, nav: NavHostContro
             composable<ElementRoute> { ElementScreen(it.toRoute<ElementRoute>().id, all, store, nav::popBackStack, ::open) }
             composable<EmotionRoute> { EmotionScreen(it.toRoute<EmotionRoute>().name, all, nav::popBackStack, ::open) }
             composable<ModuleRoute> { ModuleScreen(it.toRoute<ModuleRoute>().module, nav::popBackStack) }
-            composable<SettingsRoute> { SettingsScreen(settings, sync, { nav.navigate(AgentRoute) }, nav::popBackStack) }
+            composable<SettingsRoute> { SettingsScreen(settings, sync, updater, updateNotice, { nav.navigate(AgentRoute) }, nav::popBackStack) }
             composable<AgentRoute> { AgentScreen(sync, nav::popBackStack) }
             composable<ProposedDreamsRoute> { ProposedDreamsScreen(sync, nav::popBackStack, ::open) }
         }

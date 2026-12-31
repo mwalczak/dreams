@@ -20,6 +20,9 @@ API działa pod `https://dreams-api.walczaki.com`, na tym samym k3s co garden, w
 <https://github.com/mwalczak/dreams/releases/latest/download/dreams.apk>. Logowanie Google działa tylko w niej i wymaga klienta
 OAuth typu *Android*: pakiet `com.mwalczak.dreams` i odcisk SHA-1, który wypisuje ten przebieg.
 
+Numer przebiegu jest numerem wydania (`build-N`, wersja `1.N`). Zainstalowana aplikacja porównuje go ze swoim i proponuje nowszą
+wersję. Każda zmiana w `android` wysłana na `main` to więc powiadomienie na telefonach.
+
 ## Kopie zapasowe
 
 Co noc o 3:30 baza trafia do dwóch zaszyfrowanych repozytoriów [restic](https://restic.net):

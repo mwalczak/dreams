@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
@@ -50,6 +51,7 @@ import com.mwalczak.dreams.data.Problem
 import com.mwalczak.dreams.data.Sync
 import com.mwalczak.dreams.data.agentPrompt
 import com.mwalczak.dreams.data.wordsFor
+import com.mwalczak.dreams.update.Updater
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -111,7 +113,7 @@ internal fun Wrong(text: String?) { if (text != null) Text(text, color = Materia
 
 /** The way into the journal. */
 @Composable
-fun SignInScreen(sync: Sync, onTryOut: () -> Unit) = Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+fun SignInScreen(sync: Sync, updater: Updater, onTryOut: () -> Unit) = Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
     val state by sync.state.collectAsStateWithLifecycle()
     val attempt = rememberAttempt()
     val activity = LocalActivity.current
@@ -124,6 +126,8 @@ fun SignInScreen(sync: Sync, onTryOut: () -> Unit) = Surface(Modifier.fillMaxSiz
             Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !attempt.busy,
         ) { Text(if (attempt.busy) "Loguję…" else "Zaloguj się przez Google") }
         Wrong(attempt.problem ?: state.problem)
+        // An older version may be why signing in fails.
+        UpdateBanner(updater, Modifier.clip(MaterialTheme.shapes.large))
         if (BuildConfig.DEBUG) TextLink("Zobacz na wymyślonych snach", onTryOut)
     }
 }

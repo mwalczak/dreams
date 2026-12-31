@@ -15,6 +15,8 @@ android/app/src/main/java/com/mwalczak/dreams/
            Sync.kt, Api.kt, Wire.kt   synchronizacja, zapytania, postać rekordów w API
            ProposedDreams.kt   sny od agenta, które czekają na serwerze
            Sample.kt        zmyślone sny, tylko w wersji debug
+  update/  Release.kt, Updater.kt   nowsze wydanie na GitHubie i jego instalowanie
+           UpdateNotice.kt  powiadomienie o nim, także gdy aplikacja jest zamknięta
   ui/      Theme.kt         kolory, pismo, odstępy, kształty
            Common.kt, Pickers.kt   wspólne elementy
            Root.kt          zakładki i wszystkie ścieżki nawigacji
@@ -52,7 +54,10 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
   i przyciski używają ich ciemniejszych odcieni. Test pilnuje kontrastu 4,5:1 w obu trybach.
 - **Baza jest zaszyfrowana** (SQLCipher) losowym kluczem, zamkniętym kluczem z Android Keystore. Gdy nie da się jej otworzyć,
   aplikacja to mówi i niczego nie usuwa. Jawna baza z pierwszego prototypu jest przenoszona przy starcie.
-- **Internet tylko do własnego API** i dopiero po zalogowaniu. Bez systemowej kopii w chmurze.
+- **Dziennik łączy się tylko z własnym API** i dopiero po zalogowaniu. Bez systemowej kopii w chmurze. Poza tym aplikacja pyta
+  GitHub o swoje nowe wydanie i nic o sobie ani o dzienniku tam nie wysyła.
+- **Aktualizacje jak w garden.** Otwarta aplikacja sprawdza wydania co 5 minut, zamknięta co 4 godziny, i mówi o każdym raz,
+  bez dźwięku. Okno pobierania zasłania aplikację, bo Android zamyka ją do instalacji i niezapisany tekst mógłby przepaść.
 - **Powiązania z podaniem powodu.** Podobne sny pokazują, co mają wspólnego; aplikacja nie ocenia, co to znaczy.
 - **Serwer MCP w tym samym API** (`backend/src/routes/mcp.rs`), a nie osobny: te same dane i zasady co dla agenta z kluczem, jedno
   wdrożenie. Szczegóły w [mcp.md](mcp.md).

@@ -34,6 +34,8 @@ import com.mwalczak.dreams.BuildConfig
 import com.mwalczak.dreams.data.Look
 import com.mwalczak.dreams.data.Settings
 import com.mwalczak.dreams.data.Sync
+import com.mwalczak.dreams.update.UpdateNotice
+import com.mwalczak.dreams.update.Updater
 
 /** The modules of this tab. Each has its place already; one that is built gets a route of its own instead of [ModuleScreen]. */
 @Keep
@@ -76,7 +78,7 @@ fun ModuleScreen(module: Module, onBack: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(settings: Settings, sync: Sync, onAgent: () -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(settings: Settings, sync: Sync, updater: Updater, updateNotice: UpdateNotice, onAgent: () -> Unit, onBack: () -> Unit) {
     val look by settings.look.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         BackBar("Ustawienia", onBack)
@@ -91,6 +93,7 @@ fun SettingsScreen(settings: Settings, sync: Sync, onAgent: () -> Unit, onBack: 
                 Quiet("Prompt dla Twojego własnego agenta. Sama aplikacja nie korzysta z AI.")
                 TextLink("Zobacz prompt i klucz", onAgent)
             }
+            VersionSection(updater, updateNotice)
         }
     }
 }

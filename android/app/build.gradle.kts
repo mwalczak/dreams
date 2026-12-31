@@ -20,6 +20,8 @@ android {
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = build
         versionName = "1.$build"
+        // Only signed releases look for newer ones: Android would refuse to install those over anything else.
+        buildConfigField("int", "BUILD", if (System.getenv("ANDROID_KEYSTORE") == null) "0" else "$build")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Another server for trying things out: ./gradlew installDebug -PapiUrl=http://10.0.2.2:8080
         buildConfigField("String", "API_URL", "\"${providers.gradleProperty("apiUrl").getOrElse("https://dreams-api.walczaki.com")}\"")
@@ -92,6 +94,7 @@ dependencies {
     implementation(libs.credentials)
     implementation(libs.credentials.play)
     implementation(libs.googleid)
+    implementation(libs.work)
 
     debugImplementation(libs.compose.test.manifest)
     testImplementation(libs.junit)

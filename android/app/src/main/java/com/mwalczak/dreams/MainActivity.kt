@@ -16,17 +16,23 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.mwalczak.dreams.data.Look
 import com.mwalczak.dreams.ui.CantOpenScreen
 import com.mwalczak.dreams.ui.DreamsTheme
 import com.mwalczak.dreams.ui.Root
 import com.mwalczak.dreams.ui.SignInScreen
+import com.mwalczak.dreams.ui.UpdateProgress
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as DreamsApp
         enableEdgeToEdge()
+        // Also while the app stays open, so that an update shows up without leaving it.
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { app.updater.watch() } }
         setContent {
             val look by app.settings.look.collectAsStateWithLifecycle()
             val dark = if (look == Look.System) isSystemInDarkTheme() else look == Look.Dark
@@ -45,10 +51,11 @@ class MainActivity : ComponentActivity() {
                         val trying by app.settings.trying.collectAsStateWithLifecycle()
                         LifecycleEventEffect(Lifecycle.Event.ON_START) { it.sync.lock(); it.sync.now() }
                         // Nothing of the journal is shown before signing in. Afterwards the network isn't needed.
-                        if (state.account != null || state.expired || BuildConfig.DEBUG && trying) Root(it.store, it.sync, app.settings)
-                        else SignInScreen(it.sync) { app.tryOut(it.store) }
+                        if (state.account != null || state.expired || BuildConfig.DEBUG && trying) Root(it.store, it.sync, app.settings, app.updater, app.updateNotice)
+                        else SignInScreen(it.sync, app.updater) { app.tryOut(it.store) }
                     }
                 }
+                UpdateProgress(app.updater)
             }
         }
     }

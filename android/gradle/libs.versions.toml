@@ -17,6 +17,7 @@ lifecycle = "2.11.1"
 navigation = "2.10.2"
 room = "2.8.5"
 serialization = "1.13.0"
+work = "2.12.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
 testCore = "1.7.0"
@@ -42,6 +43,7 @@ okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 sqlcipher = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher" }
 sqlite = { module = "androidx.sqlite:sqlite", version.ref = "sqlite" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+work = { module = "androidx.work:work-runtime", version.ref = "work" }
 
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
