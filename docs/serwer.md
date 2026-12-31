@@ -22,14 +22,9 @@ Co noc o 3:30 baza trafia do dwóch zaszyfrowanych repozytoriów [restic](https:
 
 - `/mnt/backup/dreams` na drugim dysku serwera, na wypadek pomyłki lub złej aktualizacji. Hasło (`BACKUP_PASSWORD`) jest na
   serwerze, więc po jego utracie ta kopia jest nie do odczytania.
-- `dreams` w Cloudflare R2, na wypadek utraty całego serwera, o ile istnieje sekret `backup-r2`. Tworzy się go ręcznie,
-  a jego hasło trzyma w menedżerze haseł, bo bez niego kopii nie da się odczytać:
-
-```sh
-kubectl -n dreams create secret generic backup-r2 \
-  --from-literal=R2_URL=s3:https://<ACCOUNT_ID>.r2.cloudflarestorage.com/walczaki-backup \
-  --from-literal=AWS_ACCESS_KEY_ID=… --from-literal=AWS_SECRET_ACCESS_KEY=… --from-literal=RESTIC_PASSWORD=…
-```
+- `dreams` w buckecie `walczaki-backup` w Cloudflare R2, na wypadek utraty całego serwera. Klucze i hasło są te same co w
+  garden: wdrożenie kopiuje sekret `backup-r2` z przestrzeni `garden`, jeśli w `dreams` go nie ma. **Bez hasła, zapisanego w
+  menedżerze haseł, tych kopii nie da się odczytać.** Po zmianie kluczy w garden usuń `backup-r2` z `dreams` i wdróż ponownie.
 
 Zostaje 14 kopii dziennych, 8 tygodniowych, 12 miesięcznych i 10 rocznych, więc usunięty sen jest w nich jeszcze długo.
 *Backups* co dzień sprawdza, czy kopia powstała, a uruchomiony ręcznie robi ją od razu i odtwarza na próbę.

@@ -6,7 +6,7 @@ run="check-$(date +%s)"
 k() { kubectl -n dreams "$@"; }
 psql() { k exec statefulset/postgres -- psql -U dreams -v ON_ERROR_STOP=1 -tA "$@"; }
 clean() {
-  k delete job "$run" "$run-restore" --ignore-not-found >/dev/null
+  k delete job "$run" "$run-server" "$run-r2" --ignore-not-found >/dev/null
   psql -q -d postgres -c 'DROP DATABASE IF EXISTS restore_check WITH (FORCE)' >/dev/null 2>&1
 }
 trap clean EXIT
@@ -35,18 +35,26 @@ finish "$run" 'The copy was not made'
 echo 'The copy was made'
 k logs -l job-name="$run" -c restic --tail=-1 | grep '^No copy in R2' | sed 's/^/::warning::/' || true
 
-psql -q -d postgres -c 'DROP DATABASE IF EXISTS restore_check WITH (FORCE)' -c 'CREATE DATABASE restore_check'
-k create job --from=cronjob/restore "$run-restore" --dry-run=client -o yaml |
-  sed '/name: PGDATABASE/{n;s/value: dreams/value: restore_check/;}' > "/tmp/$run.yaml"
-grep -q 'value: restore_check' "/tmp/$run.yaml" || { echo '::error::The restore would go to the real database'; exit 1; }
-k create -f "/tmp/$run.yaml" >/dev/null
-rm "/tmp/$run.yaml"
-finish "$run-restore" 'The copy could not be restored'
-
 # Records are never deleted, only emptied, so the copy has as many as there were a moment ago.
 migrations='SELECT count(*) FROM _sqlx_migrations'
 all='SELECT (SELECT count(*) FROM users) + (SELECT count(*) FROM records)'
-[ "$(psql -d restore_check -c "$migrations")" = "$(psql -d dreams -c "$migrations")" ] &&
-  [ "$(psql -d restore_check -c "$all")" -le "$(psql -d dreams -c "$all")" ] ||
-  { echo '::error::The restored database differs from the real one'; exit 1; }
-echo 'The copy was restored into a separate database'
+
+try_out() {
+  psql -q -d postgres -c 'DROP DATABASE IF EXISTS restore_check WITH (FORCE)' -c 'CREATE DATABASE restore_check'
+  k create job --from=cronjob/restore "$run-$1" --dry-run=client -o yaml |
+    sed -e '/name: PGDATABASE/{n;s/value: dreams/value: restore_check/;}' -e "/name: FROM/{n;s/value: server/value: $1/;}" > "/tmp/$run.yaml"
+  grep -q 'value: restore_check' "/tmp/$run.yaml" || { echo '::error::The restore would go to the real database'; return 1; }
+  grep -A1 'name: FROM' "/tmp/$run.yaml" | grep -q "value: $1" || { echo "::error::The restore would not be from $1"; return 1; }
+  k create -f "/tmp/$run.yaml" >/dev/null
+  rm "/tmp/$run.yaml"
+  finish "$run-$1" "The copy could not be restored from: $1"
+  if [ "$(psql -d restore_check -c "$migrations")" != "$(psql -d dreams -c "$migrations")" ] ||
+    [ "$(psql -d restore_check -c "$all")" -gt "$(psql -d dreams -c "$all")" ]; then
+    echo "::error::The database restored from $1 differs from the real one"
+    return 1
+  fi
+  echo "The copy was restored into a separate database from: $1"
+}
+
+try_out server
+if k get secret backup-r2 >/dev/null 2>&1; then try_out r2; fi

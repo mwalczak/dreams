@@ -134,6 +134,11 @@ jobs:
                kubectl -n dreams create secret generic dreams-keys \
                  --from-literal=KEY_SECRET="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n")" \
                  --from-literal=BACKUP_PASSWORD="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n")"
+             # The keys to R2 are those of garden, whose copies lie beside. They go from one namespace to the other on the
+             # server only.
+             kubectl -n dreams get secret backup-r2 >/dev/null 2>&1 ||
+               kubectl -n garden get secret backup-r2 -o go-template="apiVersion: v1{{\"\n\"}}kind: Secret{{\"\n\"}}metadata: { name: backup-r2, namespace: dreams }{{\"\n\"}}data:{{\"\n\"}}{{range \$k, \$v := .data}}  {{\$k}}: {{\$v}}{{\"\n\"}}{{end}}" |
+                 kubectl create -f - || echo "::warning::The keys to R2 could not be copied from garden"
              kubectl apply -f - &&
                kubectl -n dreams rollout status statefulset/postgres --timeout=180s &&
                kubectl -n dreams rollout status deployment/api --timeout=180s' \
