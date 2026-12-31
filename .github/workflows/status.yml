@@ -1,0 +1,36 @@
+name: Status
+
+# Whether people get in and their phones synchronize. The logs are public, so it only says yes or no: never who, when or how much.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/status.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+      - name: Ask the database
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          ssh "debian@$VPS_HOST" 'KUBECONFIG=$HOME/.kube/config \
+            kubectl -n dreams exec -i statefulset/postgres -- psql -U dreams -tA -v ON_ERROR_STOP=1' <<'SQL'
+          SELECT 'Somebody is signed in: ' || CASE WHEN EXISTS (SELECT FROM sessions WHERE expires_at > now()) THEN 'yes' ELSE 'no' END;
+          SELECT 'A phone has sent records: ' || CASE WHEN EXISTS (SELECT FROM records) THEN 'yes' ELSE 'no' END;
+          SQL
+          ssh "debian@$VPS_HOST" 'KUBECONFIG=$HOME/.kube/config kubectl -n dreams logs -l app=api --tail=-1' |
+            grep -cE 'ERROR|WARN' | sed 's/^0$/no/; s/^[0-9]*$/yes/; s/^/Warnings or errors of the API: /' || true
