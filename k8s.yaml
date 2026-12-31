@@ -171,8 +171,13 @@ data:
     else
       echo 'No copy in R2: there is no secret backup-r2'
     fi
+  # The network policy of the database lets a new pod in only after a moment.
+  wait.sh: |
+    for _ in $(seq 60); do pg_isready -q && break; sleep 1; done
+    pg_isready
   restore-database.sh: |
     set -eu
+    . /scripts/wait.sh
     # The whole schema is replaced, or on any error nothing is.
     {
       echo 'DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner;'
@@ -208,7 +213,8 @@ spec:
           initContainers:
             - name: dump
               image: postgres:17-alpine
-              command: [pg_dump, --format=custom, --compress=0, --file=/dump/dreams.dump] # restic compresses
+              # restic compresses
+              command: [sh, -euc, '. /scripts/wait.sh; pg_dump --format=custom --compress=0 --file=/dump/dreams.dump']
               env:
                 - { name: PGHOST, value: postgres }
                 - { name: PGUSER, value: dreams }
@@ -216,6 +222,7 @@ spec:
                 - name: PGPASSWORD
                   valueFrom: { secretKeyRef: { name: dreams-db, key: POSTGRES_PASSWORD } }
               volumeMounts:
+                - { name: scripts, mountPath: /scripts }
                 - { name: dump, mountPath: /dump }
               resources:
                 limits: { memory: 128Mi }

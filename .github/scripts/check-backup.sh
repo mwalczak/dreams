@@ -20,7 +20,12 @@ finish() {
     esac
     sleep 5
   done
-  k logs -l job-name="$1" --all-containers --prefix --tail=60 | grep -viE 'snapshot|processed|total' || true
+  # Containers one by one: asking for all at once gives nothing when one hasn't started.
+  k get pods -l job-name="$1" -o jsonpath='{range .items[*]}{.metadata.name}{": "}{range .status.initContainerStatuses[*]}{.name}{" "}{.state}{" "}{end}{range .status.containerStatuses[*]}{.name}{" "}{.state}{end}{"\n"}{end}' || true
+  k get events --field-selector type=Warning --sort-by=.lastTimestamp | grep "$1" | tail -8 || true
+  for container in dump fetch restic database; do
+    k logs -l job-name="$1" -c "$container" --prefix --tail=20 2>/dev/null | grep -viE 'snapshot|processed|total' || true
+  done
   echo "::error::$2"
   return 1
 }
