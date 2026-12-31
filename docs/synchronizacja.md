@@ -1,11 +1,11 @@
 # Synchronizacja
 
-Kod jest gotowy po obu stronach (`data/Sync.kt`, `routes/sync.rs`) i sprawdzony na zmyślonych danych. Serwera produkcyjnego i
-kopii zapasowych jeszcze nie ma.
+Kod jest gotowy po obu stronach (`data/Sync.kt`, `routes/sync.rs`) i sprawdzony na zmyślonych danych.
+Wdrożenie i kopie zapasowe opisuje [serwer.md](serwer.md).
 
 ## Zasady
 
-- Telefon jest zawsze użyteczny bez serwera. Serwer to druga kopia, a nie warunek zapisu.
+- Dziennik otwiera się na telefonie dopiero po zalogowaniu. Potem telefon jest zawsze użyteczny bez serwera. Serwer to druga kopia, a nie warunek zapisu.
 - Żaden tekst nie ginie przy konflikcie.
 - Każdy rekord należy do jednej osoby i serwer sprawdza to przy każdym zapytaniu.
 - Bez zalogowania serwer nie wydaje niczego z dziennika. Publiczne są tylko stan serwera, identyfikator klienta Google, samo
@@ -45,7 +45,8 @@ Znane ograniczenie: ten sam symbol dodany osobno na dwóch telefonach przed wymi
 ### Jeden telefon, jedno konto
 
 Dziennik należy do pierwszego konta, które się zalogowało. Inne konto dostaje odmowę, żeby dwa dzienniki się nie zmieszały.
-Po wylogowaniu dziennik zostaje na telefonie, zaszyfrowany.
+Po wylogowaniu dziennik zostaje na telefonie, zaszyfrowany, i otwiera się dopiero po zalogowaniu. Gdy sesja wygaśnie sama, zostaje
+otwarty do wyjścia z aplikacji, żeby nie przepadł tekst w trakcie pisania.
 
 ## Logowanie
 
@@ -64,11 +65,6 @@ promptem (`data/AgentPrompt.kt`).
 - Agent może tylko czytać dziennik (`GET /v1/journal`) i dodawać propozycje (`POST /v1/proposals`): wersję poprawioną,
   interpretację, emocję, symbol. Propozycja nie liczy się w atlasie ani wyszukiwaniu, dopóki nie zostanie przyjęta.
 - Klucz nie powstaje sam. Tworzy go użytkowniczka, po informacji, że agent prześle czytane sny do dostawcy swojego modelu.
-
-## Kopie zapasowe
-
-Jak w garden: co noc restic na drugi dysk serwera i, zaszyfrowane, do Cloudflare R2. Wdrożenie uznajemy za gotowe dopiero po
-udanej próbie odtworzenia.
 
 ## Kto może przeczytać sny
 

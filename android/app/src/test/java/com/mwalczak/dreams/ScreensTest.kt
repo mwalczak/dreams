@@ -34,6 +34,7 @@ import com.mwalczak.dreams.data.newId
 import java.io.File
 import java.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +50,15 @@ class ScreensTest {
     @get:Rule
     val screen = createAndroidComposeRule<MainActivity>()
     private val store get() = ((screen.activity.application as DreamsApp).opened.value as Opened.Ready).store
+
+    @Before
+    fun enter() {
+        await("Zaloguj się przez Google")
+        screen.onNodeWithText("Zapisz sen").assertDoesNotExist()
+        picture("0-logowanie")
+        touch("Zobacz na wymyślonych snach")
+        await("Zapisz sen")
+    }
 
     private fun await(text: String) = screen.waitUntil(10_000) { screen.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun tab(name: String) = screen.onAllNodes(hasText(name) and hasClickAction()).onLast().performClick()
@@ -245,5 +255,23 @@ class ScreensTest {
         screen.onNodeWithText("Wybierz tę").performScrollTo().performClick()
         screen.waitUntil(10_000) { store.journal.value!!.dream(dream.id)?.title == "Czytelnia pod wodą" }
         assertEquals(0, store.journal.value!!.conflicts.size)
+    }
+
+    @Test
+    fun `an ended session leaves the journal open until the app is left`() {
+        val app = screen.activity.application as DreamsApp
+        // As if signed in: the version for trying things out would open it anyway.
+        app.settings.tryOut(false)
+        await("Zaloguj się przez Google")
+        val sync = (app.opened.value as Opened.Ready).sync
+        TestDreamsApp.signedIn(sync, expired = false)
+        await("Zapisz sen")
+        TestDreamsApp.signedIn(sync, expired = true)
+        screen.waitForIdle()
+        screen.onNodeWithText("Zapisz sen").assertIsDisplayed()
+        screen.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        screen.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        await("Zaloguj się przez Google")
+        screen.onNodeWithText("Zapisz sen").assertDoesNotExist()
     }
 }

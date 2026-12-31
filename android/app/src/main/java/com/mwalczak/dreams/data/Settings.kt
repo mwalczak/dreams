@@ -13,6 +13,15 @@ class Settings(context: Context) {
     private val _look = MutableStateFlow(Look.entries.find { it.name == store.getString("look", null) } ?: Look.System)
     val look: StateFlow<Look> = _look
 
+    private val _trying = MutableStateFlow(store.getBoolean("trying", false))
+    /** Invented dreams are shown without signing in. Only in the version for trying things out. */
+    val trying: StateFlow<Boolean> = _trying
+
+    fun tryOut(on: Boolean) {
+        store.edit { putBoolean("trying", on) }
+        _trying.value = on
+    }
+
     fun choose(look: Look) {
         store.edit { putString("look", look.name) }
         _look.value = look

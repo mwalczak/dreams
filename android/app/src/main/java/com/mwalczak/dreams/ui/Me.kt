@@ -86,7 +86,7 @@ fun SettingsScreen(settings: Settings, sync: Sync, onAgent: () -> Unit, onBack: 
                 Text("Dziennik na tym telefonie jest zaszyfrowany kluczem, który nie opuszcza telefonu.", style = MaterialTheme.typography.bodyLarge)
                 if (BuildConfig.DEBUG) Quiet("To wersja testowa z wymyślonymi snami. Nie zapisuj w niej prawdziwych.", Modifier.padding(top = BESIDE))
             }
-            SyncSection(sync)
+            SyncSection(sync) { settings.tryOut(false); sync.lock() }
             Section("Agent AI") {
                 Quiet("Prompt dla Twojego własnego agenta. Sama aplikacja nie korzysta z AI.")
                 TextLink("Zobacz prompt i klucz", onAgent)

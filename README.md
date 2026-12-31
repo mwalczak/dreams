@@ -6,12 +6,14 @@ symboli. Nie jest sennikiem, niczego nie przepowiada i nie diagnozuje.
 | | |
 |---|---|
 | [`android/`](android) | Aplikacja: Kotlin, Jetpack Compose, Room z SQLCipher. Zapisuje i czyta bez internetu |
-| [`backend/`](backend) | API: Rust, Axum, SQLx, Postgres 17. Logowanie, synchronizacja, klucz agenta. Nigdzie niewdrożone |
+| [`backend/`](backend) | API: Rust, Axum, SQLx, Postgres 17. Logowanie, synchronizacja, klucz agenta |
 | [`docs/architektura.md`](docs/architektura.md) | Budowa, model danych, decyzje i kolejne etapy |
-| [`docs/synchronizacja.md`](docs/synchronizacja.md) | Synchronizacja, logowanie, klucz agenta i plan kopii zapasowych |
+| [`docs/synchronizacja.md`](docs/synchronizacja.md) | Synchronizacja, logowanie i klucz agenta |
+| [`docs/serwer.md`](docs/serwer.md) | Wdrożenie, wydania aplikacji, kopie zapasowe i odtwarzanie |
 
-**Stan: wersja testowa na zmyślonych snach.** Baza na telefonie jest zaszyfrowana, a synchronizacja działa z lokalnym API.
-Serwera produkcyjnego jeszcze nie ma, więc nie zapisuj tu prawdziwych snów.
+API działa pod `dreams-api.walczaki.com`, a podpisana aplikacja jest w
+[wydaniach](https://github.com/mwalczak/dreams/releases/latest). Dziennik otwiera się dopiero po zalogowaniu Google, a potem działa
+też bez internetu. Do prób służy wersja debug z wymyślonymi snami.
 
 ## Android
 
@@ -25,7 +27,7 @@ cd android
 ./gradlew installDebug -PapiUrl=http://10.0.2.2:8080   # emulator z API na tym komputerze
 ```
 
-Przy pierwszym uruchomieniu wersja debug wypełnia się zmyślonymi snami (`data/Sample.kt`). Wyczyszczenie danych aplikacji w
+Wersja debug ma na ekranie logowania *Zobacz na wymyślonych snach* (`data/Sample.kt`). Wyczyszczenie danych aplikacji w
 ustawieniach telefonu przywraca ten stan.
 
 ## API

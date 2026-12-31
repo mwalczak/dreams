@@ -16,11 +16,26 @@ android {
         applicationId = "com.mwalczak.dreams"
         minSdk = 28
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
+        // Releases from GitHub Actions are numbered, so that a newer one installs over an older one.
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "1.$build"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Another server for trying things out: ./gradlew installDebug -PapiUrl=http://10.0.2.2:8080
         buildConfigField("String", "API_URL", "\"${providers.gradleProperty("apiUrl").getOrElse("https://dreams-api.walczaki.com")}\"")
+    }
+
+    signingConfigs {
+        // The release key is made once and kept on the server (.github/workflows/release.yml): updates install only over
+        // an app signed with the same key, and Google signs people in only to an app signed with it.
+        System.getenv("ANDROID_KEYSTORE")?.let { path ->
+            create("release") {
+                storeFile = file(path)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = "dreams"
+                keyPassword = storePassword
+            }
+        }
     }
 
     buildTypes {
@@ -28,6 +43,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -27,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -40,6 +42,7 @@ import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.mwalczak.dreams.BuildConfig
 import com.mwalczak.dreams.data.Problem
 import com.mwalczak.dreams.data.Sync
 import com.mwalczak.dreams.data.agentPrompt
@@ -102,19 +105,35 @@ private fun rememberAttempt(): Attempt {
 @Composable
 private fun Wrong(text: String?) { if (text != null) Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
 
+/** The way into the journal. */
 @Composable
-fun SyncSection(sync: Sync) = Section("Konto i synchronizacja") {
+fun SignInScreen(sync: Sync, onTryOut: () -> Unit) = Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    val state by sync.state.collectAsStateWithLifecycle()
+    val attempt = rememberAttempt()
+    val activity = LocalActivity.current
+    Column(Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(horizontal = EDGE, vertical = APART), Arrangement.spacedBy(GROUPS, Alignment.CenterVertically)) {
+        ScreenTitle("Atlas Wnętrza")
+        Text("Twój prywatny dziennik snów, emocji i refleksji.", style = MaterialTheme.typography.bodyLarge)
+        Quiet("Zapisy są zaszyfrowane na telefonie, a ich kopia trafia na prywatny serwer, dostępna tylko dla Twojego konta. Po zalogowaniu dziennik działa też bez internetu.")
+        Button(
+            { attempt { googleIdToken(activity ?: return@attempt, sync.googleClientId())?.let { sync.signIn(it) } } },
+            Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !attempt.busy,
+        ) { Text(if (attempt.busy) "Loguję…" else "Zaloguj się przez Google") }
+        Wrong(attempt.problem ?: state.problem)
+        if (BuildConfig.DEBUG) TextLink("Zobacz na wymyślonych snach", onTryOut)
+    }
+}
+
+@Composable
+fun SyncSection(sync: Sync, onSignIn: () -> Unit) = Section("Konto i synchronizacja") {
     val state by sync.state.collectAsStateWithLifecycle()
     val attempt = rememberAttempt()
     val activity = LocalActivity.current
     val account = state.account
     Column(verticalArrangement = Arrangement.spacedBy(BESIDE)) {
         if (account == null) {
-            Quiet("Bez zalogowania dziennik jest tylko na tym telefonie. Po zalogowaniu jego kopia trafia na prywatny serwer i jest dostępna wyłącznie dla Twojego konta.")
-            Button(
-                { attempt { googleIdToken(activity ?: return@attempt, sync.googleClientId())?.let { sync.signIn(it) } } },
-                Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !attempt.busy,
-            ) { Text(if (attempt.busy) "Loguję…" else "Zaloguj się przez Google") }
+            if (!state.expired) Quiet("Dziennik jest otwarty na próbę, bez logowania.")
+            TextLink("Zaloguj się", onSignIn)
         } else {
             Text(account.email, style = MaterialTheme.typography.bodyLarge)
             Quiet(
@@ -135,7 +154,7 @@ fun SyncSection(sync: Sync) = Section("Konto i synchronizacja") {
                     }
                 }, enabled = !attempt.busy) { Text("Wyloguj się") }
             }
-            Quiet("Po wylogowaniu dziennik zostaje na tym telefonie.")
+            Quiet("Po wylogowaniu dziennik zostaje na telefonie, zaszyfrowany, i otworzy się dopiero po zalogowaniu.")
         }
         Wrong(attempt.problem ?: state.problem)
     }
@@ -168,7 +187,7 @@ fun AgentScreen(sync: Sync, onBack: () -> Unit) {
             }
             Wrong(attempt.problem)
             when {
-                !signedIn -> Text("Klucz możesz utworzyć po zalogowaniu się w Ustawieniach.", style = MaterialTheme.typography.bodyLarge)
+                !signedIn -> Text("Klucz możesz utworzyć po zalogowaniu.", style = MaterialTheme.typography.bodyLarge)
                 mine != null -> {
                     Button({ copyPrompt(context, agentPrompt(mine)) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Kopiuj prompt z kluczem") }
                     TextButton({ resetting = true }, Modifier.fillMaxWidth(), enabled = !attempt.busy) { Text("Resetuj klucz") }

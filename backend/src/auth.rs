@@ -25,9 +25,9 @@ const AGENT_KEY_PREFIX: &str = "dreams_agent_";
 pub struct AllowedEmails(Vec<String>);
 
 impl AllowedEmails {
-    /// From addresses separated by commas.
+    /// From addresses separated by commas, semicolons or spaces, or in lines.
     pub fn new(list: &str) -> Self {
-        Self(list.split(',').map(email_key).filter(|e| !e.is_empty()).collect())
+        Self(list.split([',', ';', ' ', '\t', '\r', '\n']).map(email_key).filter(|e| !e.is_empty()).collect())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -199,8 +199,12 @@ mod tests {
 
     #[test]
     fn who_may_sign_in() {
-        let allowed = AllowedEmails::new(" Jan.Kowalski@GMail.com, ola@example.com,");
-        assert!(allowed.has("jankowalski+sny@googlemail.com") && allowed.has("OLA@example.com"));
+        let allowed = AllowedEmails::new(" Jan.Kowalski@GMail.com, ola@example.com;\nx@example.com,");
+        assert!(
+            allowed.has("jankowalski+sny@googlemail.com")
+                && allowed.has("OLA@example.com")
+                && allowed.has("x@example.com")
+        );
         assert!(!allowed.has("o.la@example.com") && !allowed.has(""));
         assert!(AllowedEmails::new(" , ").is_empty() && !AllowedEmails::default().has("ola@example.com"));
     }

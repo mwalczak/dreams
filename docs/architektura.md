@@ -52,9 +52,4 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
   aplikacja to mówi i niczego nie usuwa. Jawna baza z pierwszego prototypu jest przenoszona przy starcie.
 - **Internet tylko do własnego API** i dopiero po zalogowaniu. Bez systemowej kopii w chmurze.
 - **Powiązania z podaniem powodu.** Podobne sny pokazują, co mają wspólnego; aplikacja nie ocenia, co to znaczy.
-
-## Zanim pojawią się prawdziwe sny
-
-1. Serwer produkcyjny z TLS i kopiami zapasowymi, z próbą odtworzenia.
-2. Podpisana wersja release i sprawdzenie logowania Google na prawdziwym telefonie.
-3. Opcjonalna blokada aplikacji PIN-em lub biometrią.
+- **Bez blokady PIN-em czy odciskiem palca** (decyzja z 31.12.2026): dostępu pilnuje logowanie.

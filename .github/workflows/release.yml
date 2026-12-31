@@ -1,0 +1,149 @@
+name: Release the app
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+# Releases come out in order, each with a higher number.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: android
+
+jobs:
+  release:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+
+      # A change of the API alone needs no new app.
+      - name: Check whether the app has changed
+        id: changed
+        run: |
+          last=$(git tag --list 'build-*' --sort=-creatordate | head -n 1)
+          if [ -n "$last" ] && git diff --quiet "$last" HEAD -- android; then
+            echo "The app is as in $last"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        if: steps.changed.outputs.release == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.changed.outputs.release == 'true'
+
+      - name: Set up SSH
+        if: steps.changed.outputs.release == 'true'
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+      # Made once and kept on the server, like the database password. Without this key, updates no longer install over
+      # the app people have, and Google sign-in needs the new key's SHA-1.
+      - name: Get the signing key
+        if: steps.changed.outputs.release == 'true'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/dreams.p12"
+          # An unreachable server fails here, rather than looking like a missing key.
+          secret=$(ssh "debian@$VPS_HOST" \
+            'KUBECONFIG=$HOME/.kube/config kubectl -n dreams get secret dreams-android-signing --ignore-not-found -o json')
+          if [ -z "$secret" ]; then
+            ssh "debian@$VPS_HOST" 'export KUBECONFIG=$HOME/.kube/config
+              kubectl get namespace dreams >/dev/null 2>&1 || kubectl create namespace dreams || kubectl get namespace dreams'
+            password=$(openssl rand -hex 24)
+            echo "::add-mask::$password"
+            keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass "$password" -alias dreams \
+              -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Atlas Wnetrza"
+            # "create" refuses to replace a key that has appeared in the meantime.
+            kubectl create secret generic dreams-android-signing --namespace dreams --dry-run=client -o yaml \
+              --from-file=dreams.p12="$key" --from-literal=password="$password" |
+              ssh "debian@$VPS_HOST" 'KUBECONFIG=$HOME/.kube/config kubectl create -f -'
+          else
+            password=$(jq -r '.data.password | @base64d' <<< "$secret")
+            echo "::add-mask::$password"
+            jq -r '.data["dreams.p12"]' <<< "$secret" | base64 -d > "$key"
+          fi
+          echo "ANDROID_KEYSTORE=$key" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$password" >> "$GITHUB_ENV"
+          sha1=$(keytool -list -v -keystore "$key" -storepass "$password" -alias dreams | sed -n 's/^.*SHA1: //p')
+          [ -n "$sha1" ]
+          echo "::notice title=Android OAuth client::Package com.mwalczak.dreams, SHA-1 $sha1"
+
+      # GITHUB_RUN_NUMBER becomes the version, so the app can tell when a newer build is out.
+      - run: ./gradlew assembleRelease --stacktrace
+        if: steps.changed.outputs.release == 'true'
+
+      - name: Remove the keys
+        if: always() && steps.changed.outputs.release == 'true'
+        run: rm -f "$RUNNER_TEMP/dreams.p12" ~/.ssh/id_ed25519
+
+      - name: Let the emulator use hardware acceleration
+        if: steps.changed.outputs.release == 'true'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Check that the app starts
+        if: steps.changed.outputs.release == 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          working-directory: android
+          script: scripts/smoke.sh app/build/smoke
+
+      - name: Keep pictures of the started app
+        if: always() && steps.changed.outputs.release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke
+          path: android/app/build/smoke
+          if-no-files-found: ignore
+
+      # The newest APK is always at https://github.com/mwalczak/dreams/releases/latest/download/dreams.apk.
+      - name: Publish the release
+        if: steps.changed.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk dreams.apk
+          tag="build-$GITHUB_RUN_NUMBER"
+          publish() {
+            gh release create "$tag" dreams.apk --target "$SHA" --latest --title "Atlas Wnętrza, wersja 1.$GITHUB_RUN_NUMBER" \
+              --notes "Otwórz dreams.apk na telefonie, żeby zainstalować aplikację. Nowsza wersja instaluje się na starszej i niczego nie usuwa."
+          }
+          # GitHub sometimes fails an upload; clear what is left of it and try once more.
+          publish || { sleep 10; gh release delete "$tag" --yes || true; publish; }

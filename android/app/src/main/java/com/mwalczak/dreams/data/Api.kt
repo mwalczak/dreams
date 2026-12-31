@@ -17,7 +17,7 @@ open class Problem(message: String) : Exception(message)
 /** The server doesn't accept the session any more. */
 class SignedOut : Problem("Sesja wygasła. Zaloguj się ponownie.")
 
-class Offline : Problem("Brak połączenia z serwerem. Zmiany czekają na telefonie.")
+class Offline : Problem("Brak połączenia z serwerem. Spróbuj ponownie za chwilę.")
 
 @Serializable
 data class Account(val id: String, val email: String, val name: String? = null)

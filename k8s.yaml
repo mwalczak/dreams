@@ -1,0 +1,364 @@
+# Applied by .github/workflows/deploy.yml, which fills in the PLACEHOLDERs and creates the secrets: `dreams` from
+# repository secrets, `dreams-db` (the database password) and `dreams-keys` once on the server, and `ghcr` for pulling images.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dreams
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: dreams
+spec:
+  selector: { app: postgres }
+  ports:
+    - port: 5432
+---
+# Other projects on the server can't reach the database, even with its password.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+  namespace: dreams
+spec:
+  podSelector:
+    matchLabels: { app: postgres }
+  ingress:
+    - from: [{ podSelector: {} }]
+      ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: dreams
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17-alpine
+          env:
+            - { name: POSTGRES_USER, value: dreams }
+            - { name: POSTGRES_DB, value: dreams }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: dreams-db, key: POSTGRES_PASSWORD } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec: { command: [pg_isready, -U, dreams] }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 256Mi }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: 2Gi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: dreams
+spec:
+  replicas: 1
+  # The new pod starts before the old one stops: deploys without downtime. Migrations take a lock, and the old pod
+  # keeps working on the migrated schema as long as migrations only add.
+  strategy: { type: RollingUpdate, rollingUpdate: { maxSurge: 1, maxUnavailable: 0 } }
+  selector:
+    matchLabels: { app: api }
+  template:
+    metadata:
+      labels: { app: api }
+    spec:
+      imagePullSecrets: [{ name: ghcr }]
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: api
+          image: API_IMAGE_PLACEHOLDER
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: dreams-db, key: POSTGRES_PASSWORD } }
+            - { name: DATABASE_URL, value: "postgres://dreams:$(POSTGRES_PASSWORD)@postgres:5432/dreams" }
+            - { name: PUBLIC_URL, value: "https://dreams-api.walczaki.com" }
+            - name: GOOGLE_CLIENT_ID
+              valueFrom: { secretKeyRef: { name: dreams, key: GOOGLE_CLIENT_ID } }
+            # Who may sign in; an address taken off the list loses access at once.
+            - name: ALLOWED_EMAILS
+              valueFrom: { secretKeyRef: { name: dreams, key: ALLOWED_EMAILS } }
+            # Encrypts agent keys, so people can see theirs again; made once on the server by the deploy.
+            - name: KEY_SECRET
+              valueFrom: { secretKeyRef: { name: dreams-keys, key: KEY_SECRET } }
+            # Unique per workflow run, so re-running the deploy after changing secrets restarts the pod.
+            - { name: DEPLOY_ID, value: DEPLOY_ID_PLACEHOLDER }
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            initialDelaySeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            # One request of the synchronization has up to 16 MB (src/routes/sync.rs).
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: dreams
+spec:
+  selector: { app: api }
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+# Every night: an encrypted copy of the database in a restic repository on the server's second disk, and in another one in
+# Cloudflare R2. See docs/serwer.md.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup
+  namespace: dreams
+data:
+  repositories.sh: |
+    # Each has its own password: SERVER_PASSWORD is made by the deploy, RESTIC_PASSWORD is that of the copies in R2.
+    server() { (export RESTIC_PASSWORD="$SERVER_PASSWORD"; restic -r /backups "$@"); }
+    r2() { restic -r "$R2_URL/dreams" "$@"; }
+  backup.sh: |
+    set -eu
+    . /scripts/repositories.sh
+    copy_to() {
+      # 10: there is no repository yet. Any other failure must not start a new one.
+      code=0; $1 cat config >/dev/null || code=$?
+      case $code in
+        0) ;;
+        10) $1 init ;;
+        *) exit $code ;;
+      esac
+      $1 unlock # only locks left by a run that died
+      $1 backup --host dreams /dump/dreams.dump
+      $1 forget --host dreams --keep-daily 14 --keep-weekly 8 --keep-monthly 12 --keep-yearly 10 --prune
+      $1 check
+      $1 stats --mode raw-data
+    }
+    # Without the second disk the directory lies on the system disk, like /tmp, and would fill it.
+    [ "$(stat -c %d /backups)" != "$(stat -c %d /tmp)" ] || { echo 'The backup disk is not mounted'; exit 1; }
+    echo "Copy on the server's second disk"
+    copy_to server
+    df -h /backups
+    if [ -n "${R2_URL:-}" ]; then
+      echo 'Copy in R2'
+      copy_to r2
+    else
+      echo 'No copy in R2: there is no secret backup-r2'
+    fi
+  restore-database.sh: |
+    set -eu
+    # The whole schema is replaced, or on any error nothing is.
+    {
+      echo 'DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner;'
+      echo "GRANT USAGE ON SCHEMA public TO PUBLIC; COMMENT ON SCHEMA public IS 'standard public schema';"
+    } > /dump/restore.sql
+    pg_restore -f - /dump/dreams.dump >> /dump/restore.sql
+    psql -q --single-transaction -v ON_ERROR_STOP=1 -f /dump/restore.sql
+    echo 'Database restored'
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+  namespace: dreams
+spec:
+  schedule: '30 3 * * *'
+  timeZone: Europe/Warsaw
+  concurrencyPolicy: Forbid
+  # Still runs if the server was down at the time.
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          labels: { app: backup }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          initContainers:
+            - name: dump
+              image: postgres:17-alpine
+              command: [pg_dump, --format=custom, --compress=0, --file=/dump/dreams.dump] # restic compresses
+              env:
+                - { name: PGHOST, value: postgres }
+                - { name: PGUSER, value: dreams }
+                - { name: PGDATABASE, value: dreams }
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: dreams-db, key: POSTGRES_PASSWORD } }
+              volumeMounts:
+                - { name: dump, mountPath: /dump }
+              resources:
+                limits: { memory: 128Mi }
+          containers:
+            - name: restic
+              image: restic/restic:0.20.0
+              command: [sh, /scripts/backup.sh]
+              env:
+                - { name: RESTIC_CACHE_DIR, value: /tmp/cache }
+                - name: SERVER_PASSWORD
+                  valueFrom: { secretKeyRef: { name: dreams-keys, key: BACKUP_PASSWORD } }
+              # R2_URL, its keys and the password of the copies there; made by hand, see docs/serwer.md.
+              envFrom: [{ secretRef: { name: backup-r2, optional: true } }]
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts }
+                - { name: dump, mountPath: /dump }
+                - { name: tmp, mountPath: /tmp }
+                - { name: backups, mountPath: /backups }
+              resources:
+                requests: { cpu: 10m, memory: 64Mi }
+                limits: { memory: 512Mi }
+          volumes:
+            - name: scripts
+              configMap: { name: backup }
+            - name: dump
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+            # On the server's second disk. A plain directory, not a volume claim, so that deleting the namespace doesn't
+            # delete the copies.
+            - name: backups
+              hostPath: { path: /mnt/backup/dreams, type: DirectoryOrCreate }
+---
+# Never runs by itself: docs/serwer.md says how to restore with it.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restore
+  namespace: dreams
+spec:
+  schedule: '0 0 1 1 *'
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: { app: restore }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          initContainers:
+            - name: fetch
+              image: restic/restic:0.20.0
+              command: [sh, -euc, '. /scripts/repositories.sh; $FROM restore "$SNAPSHOT" --host dreams --target /']
+              env:
+                - { name: SNAPSHOT, value: latest }
+                - { name: FROM, value: server } # or r2
+                - { name: RESTIC_CACHE_DIR, value: /tmp/cache }
+                - name: SERVER_PASSWORD
+                  valueFrom: { secretKeyRef: { name: dreams-keys, key: BACKUP_PASSWORD } }
+              envFrom: [{ secretRef: { name: backup-r2, optional: true } }]
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts }
+                - { name: dump, mountPath: /dump }
+                - { name: tmp, mountPath: /tmp }
+                - { name: backups, mountPath: /backups }
+          containers:
+            - name: database
+              image: postgres:17-alpine
+              command: [sh, /scripts/restore-database.sh]
+              env:
+                - { name: PGHOST, value: postgres }
+                - { name: PGUSER, value: dreams }
+                - { name: PGDATABASE, value: dreams }
+                - name: PGPASSWORD
+                  valueFrom: { secretKeyRef: { name: dreams-db, key: POSTGRES_PASSWORD } }
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts }
+                - { name: dump, mountPath: /dump }
+          volumes:
+            - name: scripts
+              configMap: { name: backup }
+            - name: dump
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+            - name: backups
+              hostPath: { path: /mnt/backup/dreams, type: DirectoryOrCreate }
+---
+# Sends plain http to https. The deploy checks first that the server knows this kind: a route that names a missing
+# middleware stops working.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: https
+  namespace: dreams
+spec:
+  redirectScheme: { scheme: https, permanent: true }
+---
+# Limits of the API for one address, also for those who aren't signed in. People at home share an address. They need
+# Traefik to see the callers' addresses, which the deploy prints ("policy Local").
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: rate
+  namespace: dreams
+spec:
+  rateLimit: { average: 10, period: 1s, burst: 100 }
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: unfinished
+  namespace: dreams
+spec:
+  inFlightReq:
+    amount: 30
+    # By default all callers would be counted together.
+    sourceCriterion: { ipStrategy: { depth: 0 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  namespace: dreams
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    traefik.ingress.kubernetes.io/router.middlewares: >-
+      dreams-https@kubernetescrd,dreams-rate@kubernetescrd,dreams-unfinished@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [dreams-api.walczaki.com]
+      secretName: api-tls
+  rules:
+    - host: dreams-api.walczaki.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 80

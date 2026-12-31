@@ -22,6 +22,8 @@ private class SavedSession(val token: String, val account: Account)
 data class SyncState(
     /** Null when nobody is signed in. */
     val account: Account? = null,
+    /** The session ended by itself. The journal stays open until the app is left, so that nothing being written is lost. */
+    val expired: Boolean = false,
     val running: Boolean = false,
     /** When it last went through, since the app was started. */
     val doneAt: Instant? = null,
@@ -80,7 +82,7 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
         }
         secrets[SESSION] = wire.encodeToString(SavedSession(token, account))
         this.token = token
-        _state.update { it.copy(account = account, problem = null) }
+        _state.update { it.copy(account = account, expired = false, problem = null) }
         now()
     }
 
@@ -88,14 +90,17 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
     suspend fun signOut() = running.withLock {
         // Without the network the session ends here now, and on the server when it expires.
         token?.let { try { api.signOut(it) } catch (_: Problem) { } }
-        forget()
+        forget(expired = false)
         _state.update { it.copy(problem = null, doneAt = null) }
     }
 
-    private fun forget() {
+    /** After a session that ended: from now on signing in comes first. */
+    fun lock() = _state.update { it.copy(expired = false) }
+
+    private fun forget(expired: Boolean) {
         secrets[SESSION] = null
         token = null
-        _state.update { it.copy(account = null) }
+        _state.update { it.copy(account = null, expired = expired) }
     }
 
     suspend fun agentKey(): String? = asUser { api.agentKey(it) }
@@ -104,7 +109,7 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
     private suspend fun <T> asUser(call: suspend (String) -> T): T = try {
         call(token ?: throw SignedOut())
     } catch (e: SignedOut) {
-        forget()
+        forget(expired = true)
         throw e
     }
 

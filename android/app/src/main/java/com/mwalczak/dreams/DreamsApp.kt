@@ -48,14 +48,21 @@ open class DreamsApp : Application() {
                 val secrets = Secrets(this@DreamsApp, seal)
                 val db = open(secrets)
                 val store = JournalStore(db.journal(), db.changes(), scope)
-                // Invented dreams, only in the version for trying things out.
-                if (BuildConfig.DEBUG) store.startWith(sampleJournal(LocalDate.now()))
                 Opened.Ready(store, Sync(db, store, Api(BuildConfig.API_URL), secrets, scope).also { it.start(db.changes()); whenOnline(it::now) })
             } catch (e: Exception) {
                 fail(e)
             } catch (e: LinkageError) {
                 fail(e)
             }
+        }
+    }
+
+    /** Fills an empty journal with invented dreams and opens it without signing in. */
+    fun tryOut(store: JournalStore) {
+        if (!BuildConfig.DEBUG) return
+        scope.launch {
+            store.startWith(sampleJournal(LocalDate.now()))
+            settings.tryOut(true)
         }
     }
 

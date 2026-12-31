@@ -20,6 +20,7 @@ import com.mwalczak.dreams.data.Look
 import com.mwalczak.dreams.ui.CantOpenScreen
 import com.mwalczak.dreams.ui.DreamsTheme
 import com.mwalczak.dreams.ui.Root
+import com.mwalczak.dreams.ui.SignInScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,8 +41,12 @@ class MainActivity : ComponentActivity() {
                     Opened.NotYet -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
                     Opened.Failed -> CantOpenScreen()
                     is Opened.Ready -> {
-                        LifecycleEventEffect(Lifecycle.Event.ON_START) { it.sync.now() }
-                        Root(it.store, it.sync, app.settings)
+                        val state by it.sync.state.collectAsStateWithLifecycle()
+                        val trying by app.settings.trying.collectAsStateWithLifecycle()
+                        LifecycleEventEffect(Lifecycle.Event.ON_START) { it.sync.lock(); it.sync.now() }
+                        // Nothing of the journal is shown before signing in. Afterwards the network isn't needed.
+                        if (state.account != null || state.expired || BuildConfig.DEBUG && trying) Root(it.store, it.sync, app.settings)
+                        else SignInScreen(it.sync) { app.tryOut(it.store) }
                     }
                 }
             }
