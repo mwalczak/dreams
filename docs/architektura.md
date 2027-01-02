@@ -17,6 +17,7 @@ android/app/src/main/java/com/mwalczak/dreams/
            Sample.kt        zmyślone sny, tylko w wersji debug
   update/  Release.kt, Updater.kt   nowsze wydanie na GitHubie i jego instalowanie
            UpdateNotice.kt  powiadomienie o nim, także gdy aplikacja jest zamknięta
+           News.kt          historia zmian (`assets/changelog.json`) i potwierdzenie po aktualizacji
   ui/      Theme.kt         kolory, pismo, odstępy, kształty
            Common.kt, Pickers.kt   wspólne elementy
            Root.kt          zakładki i wszystkie ścieżki nawigacji
@@ -58,6 +59,8 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
   GitHub o swoje nowe wydanie i nic o sobie ani o dzienniku tam nie wysyła.
 - **Aktualizacje jak w garden.** Otwarta aplikacja sprawdza wydania co 5 minut, zamknięta co 4 godziny, i mówi o każdym raz,
   bez dźwięku. Okno pobierania zasłania aplikację, bo Android zamyka ją do instalacji i niezapisany tekst mógłby przepaść.
+  Listę zmian nowego wydania aplikacja czyta z jego `changelog.json` na GitHubie jeszcze przed instalacją. *Później* ukrywa
+  propozycję do następnego wydania; w *Ustawienia → O aplikacji* jest zawsze.
 - **Powiązania z podaniem powodu.** Podobne sny pokazują, co mają wspólnego; aplikacja nie ocenia, co to znaczy.
 - **Serwer MCP w tym samym API** (`backend/src/routes/mcp.rs`), a nie osobny: te same dane i zasady, jedno
   wdrożenie. Szczegóły w [mcp.md](mcp.md).

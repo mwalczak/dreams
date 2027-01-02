@@ -1,9 +1,13 @@
 package com.mwalczak.dreams
 
+import com.mwalczak.dreams.data.Dream
 import com.mwalczak.dreams.data.DreamFilter
 import com.mwalczak.dreams.data.ElementKind
 import com.mwalczak.dreams.data.EntryKind
+import com.mwalczak.dreams.data.MonthNumbers
 import com.mwalczak.dreams.data.Period
+import com.mwalczak.dreams.data.Stamp
+import com.mwalczak.dreams.data.newId
 import com.mwalczak.dreams.data.sampleJournal
 import com.mwalczak.dreams.data.weeksOf
 import com.mwalczak.dreams.ui.DarkColors
@@ -11,6 +15,7 @@ import com.mwalczak.dreams.ui.LightColors
 import com.mwalczak.dreams.ui.dreams
 import com.mwalczak.dreams.ui.readable
 import androidx.compose.ui.graphics.luminance
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
@@ -77,5 +82,13 @@ class JournalTest {
             // WCAG AA for ordinary text.
             assertTrue("$name $i: $contrast", contrast >= 4.5f)
         }
+    }
+
+    @Test
+    fun `a month in numbers counts nights, not entries`() {
+        val first = LocalDate.of(2026, 12, 1)
+        fun entry(day: Long, kind: EntryKind) = Dream(newId(), kind, null, first.plusDays(day), title = null, original = "", stamp = Stamp(Instant.EPOCH))
+        val all = listOf(entry(0, EntryKind.Dream), entry(0, EntryKind.Dream), entry(0, EntryKind.NotRemembered), entry(3, EntryKind.Dream), entry(5, EntryKind.NotRemembered), entry(31, EntryKind.Dream))
+        assertEquals(MonthNumbers(dreams = 3, nights = 2, forgotten = 1), MonthNumbers.of(YearMonth.of(2026, 12), all))
     }
 }

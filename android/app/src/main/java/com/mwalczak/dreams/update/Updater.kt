@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -34,9 +35,12 @@ import okhttp3.Request
  * streams the APK straight into Android's installer. Android installs it only when it is signed with the same key. GitHub is told
  * nothing about the user or the journal.
  */
-class Updater(private val context: Context, private val scope: CoroutineScope, build: Int, private val latestUrl: String) {
+class Updater(
+    private val context: Context, private val scope: CoroutineScope, build: Int, private val news: News, private val latestUrl: String, private val newsUrl: (build: Int) -> String = Releases::newsOf,
+) {
     private val http = OkHttpClient()
-    private val _state = MutableStateFlow(UpdateState(build))
+    private val store = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
+    private val _state = MutableStateFlow(UpdateState(build, later = store.getInt(LATER, 0)))
     val state: StateFlow<UpdateState> = _state
 
     private var checkedAt: Long? = null
@@ -76,8 +80,42 @@ class Updater(private val context: Context, private val scope: CoroutineScope, b
         val latest = http.newCall(request).execute().use { if (it.isSuccessful) Releases.parse(it.body.string()) else null }
             ?: throw IOException("no release")
         release = latest
-        _state.update { it.copy(latestBuild = latest.build) }
-        latest.takeIf { it.build > _state.value.currentBuild }
+        val newer = latest.build > _state.value.currentBuild
+        val told = if (!newer) emptyList() else if (_state.value.latestBuild == latest.build && _state.value.news.isNotEmpty()) _state.value.news else newsOf(latest.build)
+        _state.update { it.copy(latestBuild = latest.build, news = told) }
+        latest.takeIf { newer }
+    }
+
+    /** Changes that this version doesn't have; a list that can't be read doesn't stand in the way of the update. */
+    private fun newsOf(build: Int): List<NewsEntry> = try {
+        http.newCall(Request.Builder().url(newsUrl(build)).build()).execute()
+            .use { if (it.isSuccessful) NewsEntry.parse(it.body.string()) else emptyList() }.filter { it.id > news.known }
+    } catch (_: IOException) {
+        emptyList()
+    } catch (_: IllegalArgumentException) {
+        emptyList()
+    }
+
+    /** Because the user asked, so it also says when it fails. */
+    fun checkNow() {
+        if (_state.value.checking || _state.value.progress != null) return
+        _state.update { it.copy(checking = true, message = null) }
+        scope.launch {
+            val problem = try {
+                look()
+                null
+            } catch (_: IOException) {
+                "Nie udało się sprawdzić. Spróbuj ponownie za chwilę."
+            }
+            _state.update { it.copy(checking = false, message = problem) }
+        }
+    }
+
+    /** Stops offering this build on the main screens; the next one is offered again. */
+    fun later() {
+        val build = _state.value.latestBuild
+        store.edit { putInt(LATER, build) }
+        _state.update { it.copy(later = build) }
     }
 
     fun install(activity: Activity) {
@@ -86,7 +124,7 @@ class Updater(private val context: Context, private val scope: CoroutineScope, b
         if (!state.available || state.progress != null) return
         if (!activity.packageManager.canRequestPackageInstalls()) {
             // Asked once, in the system's settings.
-            _state.update { it.copy(message = "Zezwól na instalowanie z tej aplikacji, wróć tu i dotknij Aktualizuj jeszcze raz.") }
+            _state.update { it.copy(message = "Zezwól na instalowanie z tej aplikacji, wróć tu i dotknij „Aktualizuj teraz” jeszcze raz.") }
             activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${activity.packageName}".toUri()))
             return
         }
@@ -178,6 +216,7 @@ class Updater(private val context: Context, private val scope: CoroutineScope, b
 
     private companion object {
         const val NONE = -1
+        const val LATER = "later"
         const val STATUS = "com.mwalczak.dreams.INSTALL_STATUS"
         const val CHECK_EVERY_MS = 5 * 60 * 1000L
         const val CHECK_AGAIN_MS = 60 * 1000L

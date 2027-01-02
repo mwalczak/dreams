@@ -1,0 +1,26 @@
+[
+  {
+    "id": 1,
+    "date": "2026-12-31",
+    "title": "Pierwsze wersje",
+    "items": [
+      "Dziennik snów z emocjami, skojarzeniami, interpretacjami i refleksjami",
+      "Atlas symboli, osób, miejsc i archetypów z Twoich snów",
+      "Logowanie Google i synchronizacja",
+      "Propozycje od połączonego czatu, które przyjmujesz lub odrzucasz"
+    ]
+  },
+  {
+    "id": 2,
+    "date": "2027-01-02",
+    "title": "Czytelniejszy kalendarz i wygodniejsze aktualizacje",
+    "items": [
+      "Kalendarz: zielona ramka to noc ze snem, liczba mówi o kilku snach, szara przerywana ramka to „Nie pamiętam snu”",
+      "Pełne koło to wybrany dzień, a bursztynowa kropka dzisiejszy",
+      "Pod kalendarzem widać, ile snów i nocy zapisano w miesiącu",
+      "Ja → Ustawienia → O aplikacji: wersja, data aktualizacji, sprawdzanie aktualizacji i historia zmian",
+      "Przed aktualizacją możesz zobaczyć, co się zmieni, albo odłożyć ją na później",
+      "Po aktualizacji aplikacja potwierdza, że się udała"
+    ]
+  }
+]

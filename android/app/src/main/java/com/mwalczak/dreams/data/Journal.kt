@@ -139,3 +139,14 @@ fun weeksOf(month: YearMonth): List<List<LocalDate?>> {
     val days = before + (1..month.lengthOfMonth()).map(month::atDay)
     return days.chunked(7).map { it + List(7 - it.size) { null } }
 }
+
+/** A night with a dream and with "I don't remember" as well counts as one with a dream. */
+data class MonthNumbers(val dreams: Int, val nights: Int, val forgotten: Int) {
+    companion object {
+        fun of(month: YearMonth, all: List<Dream>): MonthNumbers {
+            val (dreams, forgotten) = all.filter { YearMonth.from(it.day) == month }.partition { it.kind == EntryKind.Dream }
+            val nights = dreams.mapTo(HashSet()) { it.day }
+            return MonthNumbers(dreams.size, nights.size, (forgotten.map { it.day } - nights).distinct().size)
+        }
+    }
+}

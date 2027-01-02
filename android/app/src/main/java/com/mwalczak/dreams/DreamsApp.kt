@@ -14,6 +14,7 @@ import com.mwalczak.dreams.data.Settings
 import com.mwalczak.dreams.data.Sync
 import com.mwalczak.dreams.data.openEncrypted
 import com.mwalczak.dreams.data.sampleJournal
+import com.mwalczak.dreams.update.News
 import com.mwalczak.dreams.update.Releases
 import com.mwalczak.dreams.update.UpdateNotice
 import com.mwalczak.dreams.update.Updater
@@ -36,6 +37,7 @@ sealed interface Opened {
 open class DreamsApp : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     lateinit var settings: Settings private set
+    lateinit var news: News private set
     lateinit var updater: Updater private set
     lateinit var updateNotice: UpdateNotice private set
     private val _opened = MutableStateFlow<Opened>(Opened.NotYet)
@@ -45,13 +47,15 @@ open class DreamsApp : Application() {
     protected open val apiUrl: String get() = BuildConfig.API_URL
     protected open val build: Int get() = BuildConfig.BUILD
     protected open val latestReleaseUrl: String get() = Releases.LATEST
+    protected open fun newsUrl(build: Int): String = Releases.newsOf(build)
     protected open val seal: Seal get() = KeystoreSeal
     protected open fun open(secrets: Secrets): JournalDatabase = openEncrypted(this, secrets)
 
     override fun onCreate() {
         super.onCreate()
         settings = Settings(this)
-        updater = Updater(this, scope, build, latestReleaseUrl)
+        news = News(this, build)
+        updater = Updater(this, scope, build, news, latestReleaseUrl, ::newsUrl)
         updateNotice = UpdateNotice(this, updater)
         scope.launch { updateNotice.start() }
         scope.launch(Dispatchers.IO) {

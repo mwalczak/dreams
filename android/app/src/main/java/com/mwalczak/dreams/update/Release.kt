@@ -13,8 +13,14 @@ data class UpdateState(
     val progress: Float? = null,
     /** What the user should know, e.g. after an error. */
     val message: String? = null,
+    /** What the newest build changes, the newest first; empty when it has no news or they couldn't be read. */
+    val news: List<NewsEntry> = emptyList(),
+    /** The build that the user put off. It is no longer offered on the main screens. */
+    val later: Int = 0,
+    val checking: Boolean = false,
 ) {
     val available get() = currentBuild > 0 && latestBuild > currentBuild
+    val offered get() = available && latestBuild > later
 }
 
 data class Release(val build: Int, val apkUrl: String, val size: Long)
@@ -22,6 +28,9 @@ data class Release(val build: Int, val apkUrl: String, val size: Long)
 object Releases {
     const val LATEST = "https://api.github.com/repos/mwalczak/dreams/releases/latest"
     const val APK = "dreams.apk"
+
+    /** The log of changes as it was in a build. */
+    fun newsOf(build: Int) = "https://raw.githubusercontent.com/mwalczak/dreams/build-$build/android/app/src/main/assets/changelog.json"
 
     @Serializable
     private class Asset(val name: String, val browserDownloadUrl: String, val size: Long = -1)

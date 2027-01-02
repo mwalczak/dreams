@@ -5,8 +5,12 @@ import android.app.NotificationManager
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -14,11 +18,15 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.view.drawToBitmap
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.Configuration
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.mwalczak.dreams.update.News
 import com.mwalczak.dreams.update.Release
 import com.mwalczak.dreams.update.Releases
+import com.mwalczak.dreams.update.UpdateLater
 import com.mwalczak.dreams.update.UpdateState
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -47,6 +55,7 @@ class ReleasedApp : TestDreamsApp(), Configuration.Provider {
         web.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = when (request.url.encodedPath) {
                 "/latest" -> MockResponse.Builder().body("""{"tag_name":"build-$latest","assets":[{"name":"dreams.apk","browser_download_url":"${web.url("/apk")}","size":9}]}""").build()
+                "/news/$latest" -> MockResponse.Builder().body("""[{"id":1,"date":"2026-12-31","title":"Stare","items":["Znane"]},{"id":999,"date":"2027-01-02","title":"Zmyślona nowość","items":["Coś wygodniejszego"]}]""").build()
                 "/apk" -> MockResponse.Builder().code(apkStatus).body("invented!").build()
                 else -> MockResponse.Builder().code(404).build()
             }
@@ -54,6 +63,7 @@ class ReleasedApp : TestDreamsApp(), Configuration.Provider {
     }
 
     override val build get() = 5
+    override fun newsUrl(build: Int) = web.url("/news/$build").toString()
     override val latestReleaseUrl get() = web.url("/latest").toString()
 }
 
@@ -66,10 +76,12 @@ class UpdateTest {
     private val shown get() = shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications
 
     private fun await(text: String) = screen.waitUntil(10_000) { screen.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
-    private fun touch(text: String) = screen.onNode(hasText(text) and hasClickAction()).performClick()
-    private fun picture(name: String) {
+    private fun touch(text: String, dialog: Boolean = false) =
+        screen.onNode(hasText(text) and hasClickAction() and hasAnyAncestor(isDialog()).let { if (dialog) it else !it }).performClick()
+    private fun picture(name: String, window: String? = null) {
         screen.waitForIdle()
-        val shot = screen.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+        val shot = if (window == null) screen.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+        else (screen.onNode(isRoot() and hasAnyDescendant(hasText(window))).fetchSemanticsNode().root as ViewRootForTest).view.rootView.drawToBitmap()
         File("build/screenshots/$name.png").apply { parentFile!!.mkdirs() }.outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
@@ -114,7 +126,7 @@ class UpdateTest {
     @Test
     fun `a new version is offered in the app and downloaded into the installer`() {
         shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(false)
-        await("Jest nowa wersja aplikacji.")
+        await("Jest nowa wersja aplikacji: 1.7.")
         picture("23-aktualizacja-logowanie")
         touch("Zobacz na wymyślonych snach")
         await("Zapisz sen")
@@ -122,26 +134,88 @@ class UpdateTest {
         picture("24-aktualizacja")
 
         // First Android has to let the app install.
-        touch("Aktualizuj")
+        touch("Aktualizuj teraz")
         await("Zezwól na instalowanie")
         assertEquals(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(app).nextStartedActivity.action)
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
 
         app.apkStatus = 500
-        touch("Aktualizuj")
+        touch("Aktualizuj teraz")
         await("Aktualizacja się nie udała")
 
         app.apkStatus = 200
-        touch("Aktualizuj")
+        touch("Aktualizuj teraz")
         await("Instaluję nową wersję")
-        touch("Anuluj")
-        await("Jest nowa wersja aplikacji.")
+        touch("Anuluj", dialog = true)
+        await("Jest nowa wersja aplikacji: 1.7.")
+
+        // The changes can be read first, and the update put off.
+        touch("Zobacz zmiany")
+        await("Zmyślona nowość")
+        screen.onNodeWithText("Stare").assertDoesNotExist()
+        picture("24-zmiany", "Zmyślona nowość")
+        touch("Później", dialog = true)
+        screen.waitUntil(10_000) { screen.onAllNodesWithText("Jest nowa wersja", substring = true).fetchSemanticsNodes().isEmpty() }
 
         touch("Ja")
         await("Ustawienia")
         screen.onNodeWithText("Ustawienia").performScrollTo().performClick()
-        await("Wersja aplikacji")
-        screen.onNodeWithText("Aktualizuj").performScrollTo()
+        await("O aplikacji")
+        screen.onNodeWithText("Aktualizuj teraz").performScrollTo()
         picture("25-aktualizacja-ustawienia")
+        app.latest = 5
+        runBlocking { app.updater.look() }
+        await("Masz najnowszą wersję.")
+        app.latest = 8
+        screen.onNodeWithText("Sprawdź aktualizacje").performScrollTo().performClick()
+        await("Jest nowsza wersja: 1.8.")
+        screen.onNodeWithText("Historia zmian").performScrollTo().performClick()
+        await("Pierwsze wersje")
+        picture("25-historia-zmian", "Pierwsze wersje")
+    }
+
+    @Test
+    fun `the notification shows the changes, updates or puts it off`() {
+        shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(true)
+        runBlocking { app.updateNotice.check() }
+        val actions = shown.single().actions.associate { it.title.toString() to shadowOf(it.actionIntent) }
+        assertEquals(setOf("Zobacz zmiany", "Aktualizuj teraz", "Później"), actions.keys)
+        await("Zobacz na wymyślonych snach")
+        screen.activityRule.scenario.onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(it, actions.getValue("Zobacz zmiany").savedIntent) }
+        await("Co zmieni wersja 1.7")
+        screen.activityRule.scenario.onActivity { UpdateLater().onReceive(it, actions.getValue("Później").savedIntent) }
+        assertEquals(7, app.updater.state.value.later)
+        assertFalse(app.updater.state.value.offered)
+        app.latest = 8
+        runBlocking { app.updater.look() }
+        assertTrue(app.updater.state.value.offered)
+    }
+
+    @Test
+    fun `after an update it says so once`() {
+        val info = app.packageManager.getPackageInfo(app.packageName, 0).apply { firstInstallTime = 1_000; lastUpdateTime = 2_000 }
+        shadowOf(app.packageManager).installPackage(info)
+        app.getSharedPreferences("updates", 0).edit().clear().commit()
+        val news = News(app, 5)
+        assertTrue(news.updated)
+        assertEquals(news.entries.filter { it.id > 1 }, news.unseen())
+        news.markSeen()
+        assertFalse(News(app, 5).updated)
+        assertTrue(News(app, 6).updated)
+        assertTrue(News(app, 6).unseen().isEmpty())
+        assertFalse(News(app, 0).updated)
+
+        // Nothing is new to someone who has just installed it.
+        app.getSharedPreferences("updates", 0).edit().clear().commit()
+        shadowOf(app.packageManager).installPackage(info.apply { lastUpdateTime = 1_000 })
+        assertFalse(News(app, 5).updated)
+    }
+
+    @Test
+    fun `the log of changes is in order`() {
+        val entries = app.news.entries
+        assertEquals((1..entries.size).toList().reversed(), entries.map { it.id })
+        assertTrue(entries.all { it.title.isNotBlank() && it.items.isNotEmpty() })
+        assertEquals(entries.map { it.day }.sortedDescending(), entries.map { it.day })
     }
 }

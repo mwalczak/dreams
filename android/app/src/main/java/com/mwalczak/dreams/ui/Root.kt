@@ -35,6 +35,7 @@ import com.mwalczak.dreams.data.EntryKind
 import com.mwalczak.dreams.data.JournalStore
 import com.mwalczak.dreams.data.Settings
 import com.mwalczak.dreams.data.Sync
+import com.mwalczak.dreams.update.News
 import com.mwalczak.dreams.update.UpdateNotice
 import com.mwalczak.dreams.update.Updater
 import kotlin.reflect.KClass
@@ -65,12 +66,13 @@ private val TABS = listOf(
 )
 
 @Composable
-fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, updateNotice: UpdateNotice, nav: NavHostController = rememberNavController()) {
+fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, news: News, updateNotice: UpdateNotice, nav: NavHostController = rememberNavController()) {
     val journal by store.journal.collectAsStateWithLifecycle()
     val synced by sync.state.collectAsStateWithLifecycle()
     val entry by nav.currentBackStackEntryAsState()
     val tab = TABS.find { entry?.destination?.hasRoute(it.type) == true }
     AskForNotices(updater, updateNotice)
+    UpdatedDialog(news)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
@@ -112,7 +114,7 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, 
             composable<ElementRoute> { ElementScreen(it.toRoute<ElementRoute>().id, all, store, nav::popBackStack, ::open) }
             composable<EmotionRoute> { EmotionScreen(it.toRoute<EmotionRoute>().name, all, nav::popBackStack, ::open) }
             composable<ModuleRoute> { ModuleScreen(it.toRoute<ModuleRoute>().module, nav::popBackStack) }
-            composable<SettingsRoute> { SettingsScreen(settings, sync, updater, updateNotice, { nav.navigate(ChatsRoute) }, nav::popBackStack) }
+            composable<SettingsRoute> { SettingsScreen(settings, sync, updater, news, updateNotice, { nav.navigate(ChatsRoute) }, nav::popBackStack) }
             composable<ChatsRoute> { ChatsScreen(sync, nav::popBackStack) }
             composable<ProposedDreamsRoute> { ProposedDreamsScreen(sync, nav::popBackStack, ::open) }
         }
