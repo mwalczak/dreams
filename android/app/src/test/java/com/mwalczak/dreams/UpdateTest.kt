@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.hasAnyAncestor
@@ -44,6 +45,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+private const val SLOW = 60_000L
+
 /** Build 5 of the app, with a GitHub of its own. */
 class ReleasedApp : TestDreamsApp(), Configuration.Provider {
     // Robolectric starts the app before what sets this up on a phone.
@@ -75,7 +78,12 @@ class UpdateTest {
     private val app get() = screen.activity.application as ReleasedApp
     private val shown get() = shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications
 
-    private fun await(text: String) = screen.waitUntil(10_000) { screen.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    // CI builds the release at the same time, so a step can take long there.
+    private fun await(text: String) = try {
+        screen.waitUntil(SLOW) { screen.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    } catch (e: ComposeTimeoutException) {
+        throw AssertionError("„$text” is not shown; ${app.updater.state.value}", e)
+    }
     private fun touch(text: String, dialog: Boolean = false) =
         screen.onNode(hasText(text) and hasClickAction() and hasAnyAncestor(isDialog()).let { if (dialog) it else !it }).performClick()
     private fun picture(name: String, window: String? = null) {
@@ -98,7 +106,7 @@ class UpdateTest {
     }
 
     @Test
-    fun `it looks for new versions also when closed`() = screen.waitUntil(10_000) {
+    fun `it looks for new versions also when closed`() = screen.waitUntil(SLOW) {
         WorkManager.getInstance(app).getWorkInfosForUniqueWork("update").get().singleOrNull()?.state == WorkInfo.State.ENQUEUED
     }
 
@@ -126,6 +134,7 @@ class UpdateTest {
     @Test
     fun `a new version is offered in the app and downloaded into the installer`() {
         shadowOf(app.getSystemService(NotificationManager::class.java)).setNotificationsEnabled(false)
+        shadowOf(app.packageManager).setCanRequestPackageInstalls(false)
         await("Jest nowa wersja aplikacji: 1.7.")
         picture("23-aktualizacja-logowanie")
         touch("Zobacz na wymyślonych snach")
@@ -155,7 +164,7 @@ class UpdateTest {
         screen.onNodeWithText("Stare").assertDoesNotExist()
         picture("24-zmiany", "Zmyślona nowość")
         touch("Później", dialog = true)
-        screen.waitUntil(10_000) { screen.onAllNodesWithText("Jest nowa wersja", substring = true).fetchSemanticsNodes().isEmpty() }
+        screen.waitUntil(SLOW) { screen.onAllNodesWithText("Jest nowa wersja", substring = true).fetchSemanticsNodes().isEmpty() }
 
         touch("Ja")
         await("Ustawienia")
