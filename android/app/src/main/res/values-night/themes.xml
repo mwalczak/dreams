@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="paper">#1A201F</color>
+    <color name="paper">#1F151C</color>
     <style name="Theme.Dreams" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/paper</item>
     </style>

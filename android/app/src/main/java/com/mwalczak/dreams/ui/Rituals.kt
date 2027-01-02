@@ -96,7 +96,7 @@ fun RitualsScreen(journal: Journal, onBack: () -> Unit, onAdd: () -> Unit, onOpe
         listOf(RitualStatus.Planned to "Zaplanowane", RitualStatus.Suggested to "Zaproponowane", RitualStatus.Done to "Wykonane").forEach { (status, title) ->
             val some = journal.rituals.filter { it.status == status }.sortedWith(compareByDescending(nullsLast<LocalDate>()) { it.day })
             if (some.isEmpty()) return@forEach
-            item(title) { Text(title, Modifier.padding(horizontal = EDGE).padding(top = GROUPS).semantics { heading() }, MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge) }
+            item(title) { Text(title, Modifier.padding(horizontal = EDGE).padding(top = GROUPS).semantics { heading() }, style = MaterialTheme.typography.titleLarge) }
             items(some, { it.id }) { Leading(it.name, listOfNotNull(it.day?.near(today), it.intention.ifEmpty { null }).joinToString(" · ").ifEmpty { null }, { onOpen(it.id) }) }
         }
     }
@@ -231,7 +231,7 @@ private fun AboutForm(title: String, changed: Boolean, ready: Boolean, onClose: 
                 scope.launch { try { onSaved(save()) } finally { saving = false } }
             },
             Modifier.navigationBarsPadding().padding(horizontal = EDGE, vertical = BESIDE).fillMaxWidth().heightIn(min = 60.dp), enabled = ready && !saving, shape = Pebble,
-        ) { Text("Zapisz", style = MaterialTheme.typography.titleMedium) }
+        ) { OnButton("Zapisz", MaterialTheme.typography.titleMedium) }
     }
     if (leaving) AlertDialog(
         { leaving = false }, { TextButton(onClose) { Text("Odrzuć") } }, dismissButton = { TextButton({ leaving = false }) { Text("Pisz dalej") } },

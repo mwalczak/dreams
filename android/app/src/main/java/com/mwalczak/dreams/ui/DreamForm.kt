@@ -154,7 +154,7 @@ fun DreamForm(route: DreamFormRoute, journal: Journal, store: JournalStore, onCl
             }
         }
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = EDGE, vertical = BESIDE), horizontalAlignment = Alignment.CenterHorizontally) {
-            Button({ save(onSaved) }, Modifier.fillMaxWidth().heightIn(min = 60.dp), enabled = draft.ready && !saving, shape = Pebble) { Text("Zapisz", style = MaterialTheme.typography.titleMedium) }
+            Button({ save(onSaved) }, Modifier.fillMaxWidth().heightIn(min = 60.dp), enabled = draft.ready && !saving, shape = Pebble) { OnButton("Zapisz", MaterialTheme.typography.titleMedium) }
             if (old == null && remembered) TextButton(
                 { save { blank = DreamDraft(day = draft.day, dayCertain = draft.dayCertain); draft = blank; more = false; saved++ } }, enabled = draft.ready && !saving,
             ) { Text("Zapisz i dodaj następny sen") }

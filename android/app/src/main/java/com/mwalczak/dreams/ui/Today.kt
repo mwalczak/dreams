@@ -66,7 +66,7 @@ fun TodayScreen(journal: Journal, store: JournalStore, proposed: Int, onProposed
                 Text(today.dayAndMonth(), Modifier.semantics { heading() }, style = MaterialTheme.typography.displayMedium)
                 Button({ onAdd(EntryKind.Dream) }, Modifier.padding(top = EDGE).fillMaxWidth().heightIn(min = 72.dp), shape = Pebble) {
                     Icon(Icons.Outlined.Edit, null, Modifier.padding(end = 12.dp).size(22.dp))
-                    Text("Zapisz sen", style = MaterialTheme.typography.titleLarge)
+                    OnButton("Zapisz sen", MaterialTheme.typography.titleLarge)
                 }
                 TextButton({ onAdd(EntryKind.NotRemembered) }, Modifier.align(Alignment.CenterHorizontally).padding(top = NEAR)) { Text("Nie pamiętam snu") }
             }
@@ -125,7 +125,7 @@ private fun MoodSheet(onClose: () -> Unit, onSave: (Mood?, List<FeelingDraft>) -
 @Composable
 private fun Hills(modifier: Modifier) {
     val far = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-    val near = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+    val near = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
     val ground = MaterialTheme.colorScheme.background
     Canvas(modifier) {
         val (w, h) = size

@@ -131,7 +131,7 @@ fun JournalScreen(journal: Journal, onAdd: (LocalDate?) -> Unit, onMonth: (YearM
             } else {
                 found.groupBy { YearMonth.from(it.day) }.forEach { (month, dreams) ->
                     item(month.toString()) {
-                        Text(month.named(), Modifier.padding(horizontal = EDGE).padding(top = EDGE, bottom = NEAR).semantics { heading() }, MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
+                        Text(month.named(), Modifier.padding(horizontal = EDGE).padding(top = EDGE, bottom = NEAR).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                     }
                     items(dreams, { it.id }) { dream ->
                         DreamRow(dream, journal, today, { onOpen(dream.id) })
@@ -173,7 +173,7 @@ private fun Month(month: YearMonth, chosen: LocalDate, today: LocalDate, dreams:
                 val numbers = remember(month, dreams) { MonthNumbers.of(month, dreams) }
                 Text(
                     if (numbers.dreams == 0) "bez zapisanych snów" else dreams(numbers.dreams) + " · " + nights(numbers.nights),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
                 )
             }
             IconButton({ onMonth(month.plusMonths(1)) }, enabled = month < YearMonth.from(today)) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Następny miesiąc") }
@@ -263,7 +263,7 @@ fun MonthInNumbers(month: YearMonth, dreams: List<Dream>, modifier: Modifier = M
             numbers.forgotten to counted(numbers.forgotten, "noc bez zapamiętanego snu", "noce bez zapamiętanego snu", "nocy bez zapamiętanego snu").substringAfter(' '),
         ).forEach { (number, what) ->
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                Text("$number", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
+                Text("$number", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.titleLarge)
                 Text(what, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }

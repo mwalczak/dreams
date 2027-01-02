@@ -31,6 +31,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -47,12 +48,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mwalczak.dreams.data.Dream
@@ -96,6 +99,10 @@ fun Wrapped(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() 
 @Composable
 fun TextLink(label: String, onClick: () -> Unit) = TextButton(onClick, contentPadding = PaddingValues(0.dp)) { Text(label) }
 
+/** In the style of a title, but in the colour of the button and not of titles. */
+@Composable
+fun OnButton(label: String, style: TextStyle) = Text(label, color = LocalContentColor.current, style = style)
+
 /** A chip that is chosen or not. */
 @Composable
 fun Choice(label: String, chosen: Boolean, onClick: () -> Unit) =
@@ -128,7 +135,7 @@ fun Leading(title: String, about: String?, onClick: () -> Unit, modifier: Modifi
             Text(title, style = MaterialTheme.typography.titleMedium)
             if (about != null) Quiet(about)
         }
-        if (end != null) Quiet(end)
+        if (end != null) Text(end, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -143,7 +150,7 @@ fun DreamRow(dream: Dream, journal: Journal, today: LocalDate, onClick: () -> Un
             "fragment".takeIf { dream.recall == Recall.Fragment },
         )
         Text(marks.joinToString(" · "), color = colors.tertiary, style = MaterialTheme.typography.bodySmall)
-        Text(dream.name, color = if (forgotten) colors.onSurfaceVariant else colors.onSurface, style = MaterialTheme.typography.titleMedium)
+        Text(dream.name, color = if (forgotten) colors.onSurfaceVariant else Color.Unspecified, style = MaterialTheme.typography.titleMedium)
         if (dream.title != null && dream.original.isNotEmpty()) {
             Text(dream.original, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }

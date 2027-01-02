@@ -56,5 +56,16 @@
       "Dzisiejszy dzień ma delikatne tło, a ramki są bliższe kwadratom",
       "„Zapisz sen” stoi pod kalendarzem i nie zasłania dni, a na liście ostatni wpis da się przewinąć ponad przycisk"
     ]
+  },
+  {
+    "id": 6,
+    "date": "2027-01-02",
+    "title": "Śliwkowe kolory",
+    "items": [
+      "Cała aplikacja ma ciepłą śliwkową paletę na tle w kolorze kości słoniowej, a daty i liczby są w starym złocie",
+      "Ciemny wygląd jest w kolorze głębokiej, nocnej śliwki",
+      "Nieaktywne filtry mają delikatniejsze obramowania",
+      "Ikona aplikacji też jest śliwkowa"
+    ]
   }
 ]

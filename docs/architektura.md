@@ -56,8 +56,8 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
 
 - **Oryginał jest nienaruszalny.** Po zapisaniu formularz pokazuje go tylko do odczytu, a baza ignoruje próbę zmiany.
 - **Cały dziennik w pamięci.** Przy setkach czy kilku tysiącach krótkich wpisów to prostsze i szybsze niż osobne zapytania.
-- **Kolory.** Szałwia i bursztyn z palety mają na piasku kontrast około 3:1, za mało dla tekstu. Wypełniają kształty, a tekst
-  i przyciski używają ich ciemniejszych odcieni. Test pilnuje kontrastu 4,5:1 w obu trybach.
+- **Kolory.** Śliwka na kości słoniowej, stare złoto dla dat i liczb, w nocy głęboka śliwka. Wszystkie są w `ui/Theme.kt`
+  (i tło startowe w `res/values*/themes.xml`), a ekrany biorą je z motywu. Test pilnuje kontrastu 4,5:1 w obu trybach.
 - **Baza jest zaszyfrowana** (SQLCipher) losowym kluczem, zamkniętym kluczem z Android Keystore. Gdy nie da się jej otworzyć,
   aplikacja to mówi i niczego nie usuwa. Jawna baza z pierwszego prototypu jest przenoszona przy starcie.
 - **Dziennik łączy się tylko z własnym API** i dopiero po zalogowaniu. Bez systemowej kopii w chmurze. Poza tym aplikacja pyta

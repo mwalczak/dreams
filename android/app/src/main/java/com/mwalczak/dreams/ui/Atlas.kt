@@ -150,7 +150,7 @@ fun HistoryScreen(id: String, journal: Journal, store: JournalStore, onBack: () 
                 }
             }
             history.groupBy { it.day.year }.forEach { (year, moments) ->
-                item(year) { Text("$year", Modifier.padding(horizontal = EDGE).padding(top = GROUPS).semantics { heading() }, MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge) }
+                item(year) { Text("$year", Modifier.padding(horizontal = EDGE).padding(top = GROUPS).semantics { heading() }, style = MaterialTheme.typography.titleLarge) }
                 items(moments) { MomentRow(it, onOpen, onRitual, onSynchronicity) }
             }
         }
@@ -177,7 +177,7 @@ private fun MomentRow(moment: Moment, onOpen: (String) -> Unit, onRitual: (Strin
         Modifier.fillMaxWidth().then(shown.open?.let { Modifier.clickable(role = Role.Button, onClick = it) } ?: Modifier).padding(horizontal = EDGE, vertical = 10.dp),
         Arrangement.spacedBy(GROUPS),
     ) {
-        Box(Modifier.padding(top = 5.dp).size(10.dp).background(if (meant) Amber else Sage, CircleShape))
+        Box(Modifier.padding(top = 5.dp).size(10.dp).background(if (meant) colors.tertiary else colors.primary, CircleShape))
         Column(
             Modifier.weight(1f).then(if (meant) Modifier.background(colors.tertiaryContainer, MaterialTheme.shapes.small).padding(12.dp) else Modifier), Arrangement.spacedBy(2.dp),
         ) {
