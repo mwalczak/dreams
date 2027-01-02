@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.mwalczak.dreams.data.Look
+import com.mwalczak.dreams.inbox.InboxNotice
 import com.mwalczak.dreams.ui.CantOpenScreen
 import com.mwalczak.dreams.ui.ChangesDialog
 import com.mwalczak.dreams.ui.DreamsTheme
@@ -30,10 +31,15 @@ import com.mwalczak.dreams.ui.SignInScreen
 import com.mwalczak.dreams.ui.UpdateProgress
 import com.mwalczak.dreams.update.Wish
 import java.io.IOException
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var changes by mutableStateOf(false)
+    private var inbox by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,6 +47,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Also while the app stays open, so that an update shows up without leaving it.
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { app.updater.watch() } }
+        lifecycleScope.launch {
+            val ready = app.opened.first { it != Opened.NotYet } as? Opened.Ready ?: return@launch
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                combine(ready.store.journal.filterNotNull(), ready.sync.state) { journal, state -> if (state.account != null && state.doneAt != null) app.inboxNotice.seen(journal, state.proposed) }.collect()
+            }
+        }
         // Not once more when Android brings the screen back.
         if (savedInstanceState == null) fulfil(intent)
         setContent {
@@ -61,7 +73,7 @@ class MainActivity : ComponentActivity() {
                         val trying by app.settings.trying.collectAsStateWithLifecycle()
                         LifecycleEventEffect(Lifecycle.Event.ON_START) { it.sync.lock(); it.sync.now() }
                         // Nothing of the journal is shown before signing in. Afterwards the network isn't needed.
-                        if (state.account != null || state.expired || BuildConfig.DEBUG && trying) Root(it.store, it.sync, app.settings, app.updater, app.news, app.updateNotice)
+                        if (state.account != null || state.expired || BuildConfig.DEBUG && trying) Root(it.store, it.sync, app.settings, app.updater, app.news, app.updateNotice, app.inboxNotice, inbox) { inbox = false }
                         else SignInScreen(it.sync, app.updater) { app.tryOut(it.store) }
                     }
                 }
@@ -76,8 +88,9 @@ class MainActivity : ComponentActivity() {
         fulfil(intent)
     }
 
-    /** What was touched in the notification about a new version. */
+    /** What was touched in a notification. */
     private fun fulfil(intent: Intent) {
+        if (intent.action == InboxNotice.OPEN) inbox = true
         val wish = Wish.entries.find { it.action == intent.action } ?: return
         val app = application as DreamsApp
         app.updateNotice.hide()

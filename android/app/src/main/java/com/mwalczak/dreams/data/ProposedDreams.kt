@@ -1,13 +1,17 @@
 package com.mwalczak.dreams.data
 
+import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import kotlinx.serialization.Serializable
 
 // Whole dreams proposed by the user's agent. They wait on the server, apart from the journal, and are never kept on the phone:
 // an accepted one comes with the next synchronization (backend/src/routes/dreams.rs).
 
 @Serializable
-data class ProposedDream(val id: String, val source: String, val externalId: String, val entry: ProposedEntry, val possibleDuplicates: List<PossibleDuplicate> = emptyList())
+data class ProposedDream(val id: String, val source: String, val externalId: String, val entry: ProposedEntry, val possibleDuplicates: List<PossibleDuplicate> = emptyList(), private val proposedAt: String? = null) {
+    val at: Instant? get() = proposedAt?.let { OffsetDateTime.parse(it).toInstant() }
+}
 
 @Serializable
 data class ProposedEntry(
@@ -51,6 +55,7 @@ data class ProposedPage(val items: List<ProposedDream>, val more: Boolean) {
     /** Fails on a word that only a newer app knows, before anything is shown. */
     fun checked() = apply {
         items.forEach { one ->
+            one.at
             one.entry.run { kindOf; recallOf; date; notes.forEach { it.kindOf; it.originOf; it.date }; feelings.forEach { it.phaseOf; it.intensityOf }; elements.forEach { it.kindOf } }
             one.possibleDuplicates.forEach { it.date }
         }

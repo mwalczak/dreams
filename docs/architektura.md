@@ -14,7 +14,9 @@ android/app/src/main/java/com/mwalczak/dreams/
            Encrypted.kt, Secrets.kt   zaszyfrowany plik bazy i klucz do niego
            Sync.kt, Api.kt, Wire.kt   synchronizacja, zapytania, postać rekordów w API
            ProposedDreams.kt   sny od agenta, które czekają na serwerze
+           Inbox.kt         wszystko, co czeka na decyzję, w jednej kolejności i z podziałem na rodzaje
            Sample.kt        zmyślone sny, tylko w wersji debug
+  inbox/   InboxNotice.kt   powiadomienie o nowych propozycjach, gdy aplikacja jest zamknięta
   update/  Release.kt, Updater.kt   nowsze wydanie na GitHubie i jego instalowanie
            UpdateNotice.kt  powiadomienie o nim, także gdy aplikacja jest zamknięta
            News.kt          historia zmian (`assets/changelog.json`) i potwierdzenie po aktualizacji
@@ -23,8 +25,9 @@ android/app/src/main/java/com/mwalczak/dreams/
            Root.kt          zakładki i wszystkie ścieżki nawigacji
            Today, JournalList, DreamForm, DreamDetail, Atlas, Me   ekrany
            Account.kt       logowanie, stan synchronizacji, połączenie z ChatGPT i Claude
-           Decide.kt        propozycje agenta i wybór między dwiema wersjami
-           ProposedDreams.kt   kolejka całych snów od agenta
+           Inbox.kt         „Do akceptacji”: wszystkie propozycje, filtry i decyzje zbiorcze
+           Decide.kt        propozycje przy jednym śnie, ich słowa i wybór między dwiema wersjami
+           ProposedDreams.kt   karta całego snu od agenta
            Month.kt         podsumowanie miesiąca
            Rituals.kt, Photos.kt   rytuały, synchroniczności i zdjęcia
            Insights.kt      wewnętrzne odkrycia i ich propozycje
@@ -71,6 +74,10 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
   Listę zmian nowego wydania aplikacja czyta z jego `changelog.json` na GitHubie jeszcze przed instalacją. *Później* ukrywa
   propozycję do następnego wydania; w *Ustawienia → O aplikacji* jest zawsze.
 - **Powiązania z podaniem powodu.** Podobne sny pokazują, co mają wspólnego; aplikacja nie ocenia, co to znaczy.
+- **Jedno miejsce na propozycje.** „Do akceptacji” zbiera propozycje z dziennika i całe sny, które czekają na serwerze. Te drugie
+  są tylko w pamięci aplikacji. Zbiorcza decyzja dotyczy zaznaczonych i widocznych, a zbiorcze odrzucenie zawsze pyta.
+- **Powiadomienie o propozycjach jest wyłączone, dopóki ktoś go nie włączy.** Bez usługi push: zamknięta aplikacja co pół godziny sama
+  synchronizuje dziennik. Powiadomienie podaje tylko liczbę, a na zablokowanym ekranie nawet jej nie.
 - **Serwer MCP w tym samym API** (`backend/src/routes/mcp.rs`), a nie osobny: te same dane i zasady, jedno
   wdrożenie. Szczegóły w [mcp.md](mcp.md).
 - **Zgłoszenia przez API** (`backend/src/pmo.rs`) trafiają do PMO z imieniem i adresem zgłaszającej osoby, bez niczego z

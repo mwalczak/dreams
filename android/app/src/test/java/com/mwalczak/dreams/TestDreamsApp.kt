@@ -2,6 +2,7 @@ package com.mwalczak.dreams
 
 import android.content.Context
 import androidx.room.Room
+import androidx.work.Configuration
 import com.mwalczak.dreams.data.Account
 import com.mwalczak.dreams.data.Dream
 import com.mwalczak.dreams.data.Everything
@@ -22,7 +23,9 @@ object NoSeal : Seal {
     override fun open(closed: ByteArray) = closed
 }
 
-open class TestDreamsApp : DreamsApp() {
+open class TestDreamsApp : DreamsApp(), Configuration.Provider {
+    // Robolectric starts the app before what sets this up on a phone.
+    override val workManagerConfiguration get() = Configuration.Builder().build()
     /** In place of the real server. */
     val web by lazy { MockWebServer().apply { start() } }
     override val apiUrl get() = web.url("/").toString().trimEnd('/')

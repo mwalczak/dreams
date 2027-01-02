@@ -40,8 +40,8 @@ import com.mwalczak.dreams.data.Journal
 import com.mwalczak.dreams.data.JournalStore
 import com.mwalczak.dreams.data.Mood
 import com.mwalczak.dreams.data.NoteKind
+import com.mwalczak.dreams.data.ProposalSort
 import java.time.LocalDate
-import java.time.YearMonth
 import kotlinx.coroutines.launch
 
 /** Today, also after the app was left open for the night. */
@@ -53,7 +53,7 @@ fun rememberToday(): LocalDate {
 }
 
 @Composable
-fun TodayScreen(journal: Journal, store: JournalStore, proposed: Int, onProposed: () -> Unit, onInsights: () -> Unit, onMonth: (YearMonth) -> Unit, onAdd: (EntryKind) -> Unit, onOpen: (String) -> Unit) {
+fun TodayScreen(journal: Journal, store: JournalStore, waiting: Map<ProposalSort, Int>, onInbox: () -> Unit, onAdd: (EntryKind) -> Unit, onOpen: (String) -> Unit) {
     val today = rememberToday()
     val scope = rememberCoroutineScope()
     var writing by rememberSaveable { mutableStateOf(false) }
@@ -72,6 +72,7 @@ fun TodayScreen(journal: Journal, store: JournalStore, proposed: Int, onProposed
             }
         }
         Column(Modifier.padding(horizontal = EDGE).padding(top = BESIDE), Arrangement.spacedBy(APART)) {
+            if (waiting.isNotEmpty()) InboxCard(waiting, onInbox)
             val checkIn = journal.checkInOn(today)
             Section("Jak się teraz czujesz?") {
                 if (checkIn == null) {
@@ -84,16 +85,11 @@ fun TodayScreen(journal: Journal, store: JournalStore, proposed: Int, onProposed
                 }
             }
         }
-        val toDecide = journal.toDecide
-        val inInsights = journal.proposals.inInsights
-        val summaries = journal.proposals.summaries.keys
-        if (toDecide.isNotEmpty() || summaries.isNotEmpty() || inInsights > 0 || proposed > 0) {
+        val inTwoVersions = journal.inTwoVersions
+        if (inTwoVersions.isNotEmpty()) {
             Text("Do przejrzenia", Modifier.padding(start = EDGE, end = EDGE, top = APART).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            if (proposed > 0) Leading("Nowe sny od agenta", "${proposals(proposed)} do przyjęcia lub odrzucenia", onProposed)
-            if (inInsights > 0) Leading("Wewnętrzne odkrycia", "${proposals(inInsights)} od agenta", onInsights)
-            summaries.forEach { Leading("Podsumowanie: ${it.named()}", "propozycja od agenta", { onMonth(it) }) }
-            toDecide.take(3).forEach { DreamRow(it, journal, today, { onOpen(it.id) }, if (it.id in journal.conflicts) "dwie wersje do wyboru" else proposals(journal.proposals.byDream.getValue(it.id)) + " od agenta") }
-            if (toDecide.size > 3) Quiet("I jeszcze ${dreams(toDecide.size - 3)}.", Modifier.padding(horizontal = EDGE))
+            inTwoVersions.take(3).forEach { DreamRow(it, journal, today, { onOpen(it.id) }, "dwie wersje do wyboru") }
+            if (inTwoVersions.size > 3) Quiet("I jeszcze ${dreams(inTwoVersions.size - 3)}.", Modifier.padding(horizontal = EDGE))
         }
         val latest = journal.latestDream
         Text("Ostatni sen", Modifier.padding(start = EDGE, end = EDGE, top = APART).semantics { heading() }, style = MaterialTheme.typography.titleLarge)

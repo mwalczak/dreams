@@ -185,7 +185,7 @@ fun ChatsScreen(sync: Sync, onBack: () -> Unit) {
         BackBar("ChatGPT i Claude", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = EDGE).padding(bottom = APART), Arrangement.spacedBy(GROUPS)) {
             Text("Czat, któremu dasz dostęp, przeczyta Twoje sny i prześle je do dostawcy swojego modelu AI. Sama aplikacja nie korzysta z AI.", style = MaterialTheme.typography.bodyLarge)
-            Quiet("Niczego nie zmieni. Może tylko dodać propozycje, a Ty je przyjmiesz albo odrzucisz.")
+            Quiet("Niczego nie zmieni. Może tylko dodać propozycje, a Ty je zaakceptujesz albo odrzucisz.")
             if (signedIn) Section("Połączone czaty") {
                 val connected = chats
                 when {

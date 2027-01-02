@@ -11,9 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.mwalczak.dreams.data.Insight
@@ -51,7 +48,7 @@ fun InsightsScreen(journal: Journal, store: JournalStore, onBack: () -> Unit, on
         if (waiting.isNotEmpty()) item("waiting") {
             Column(Modifier.padding(horizontal = GROUPS)) {
                 Raised("Propozycje agenta AI") {
-                    Quiet("Spisane z Twoich słów. Nic nie trafi do odkryć, dopóki tego nie przyjmiesz.")
+                    Quiet("Spisane z Twoich słów. Nic nie trafi do odkryć, dopóki tego nie zaakceptujesz.")
                     waiting.forEach { one -> ProposedInsight(one, journal, today, { scope.launch { store.accept(setOf(one.id)) } }, { onEdit(one.id) }) { scope.launch { store.reject(setOf(one.id)) } } }
                 }
             }
@@ -71,12 +68,8 @@ private fun ProposedInsight(one: Insight, journal: Journal, today: LocalDate, on
     if (one.context.isNotEmpty()) Quiet(one.context)
     val dreams = journal.dreamsTied(one.id)
     if (dreams.isNotEmpty()) Quiet((if (dreams.size == 1) "Powiązany sen: " else "Powiązane sny: ") + dreams.joinToString(", ") { journal.nameOf(it) })
-    if (journal.proposals.about(one.id).notes.isNotEmpty()) Quiet("Jest też interpretacja agenta. Zdecydujesz o niej osobno, gdy przyjmiesz odkrycie.")
-    Wrapped {
-        OutlinedButton(onAccept, Modifier.semantics { contentDescription = "Przyjmij: ${one.name}" }) { Text("Przyjmij") }
-        TextButton(onEdit, Modifier.semantics { contentDescription = "Zmień: ${one.name}" }) { Text("Zmień") }
-        TextButton(onReject, Modifier.semantics { contentDescription = "Odrzuć: ${one.name}" }) { Text("Odrzuć") }
-    }
+    if (journal.proposals.about(one.id).notes.isNotEmpty()) Quiet("Jest też interpretacja agenta. Zdecydujesz o niej osobno, gdy zaakceptujesz odkrycie.")
+    DecisionButtons(one.name, true, onAccept, onEdit, onReject)
 }
 
 @Composable
@@ -114,7 +107,7 @@ fun InsightForm(id: String?, journal: Journal, store: JournalStore, onClose: () 
     val proposed = rememberSaveable { journal.proposals.insights.any { it.id == id } }
     var draft by rememberSaveable(stateSaver = InsightSaver) { mutableStateOf(start) }
     AboutForm(if (id == null) "Nowe odkrycie" else "Zmień odkrycie", draft != start, draft.text.isNotBlank(), onClose, { store.save(draft) }, onSaved) {
-        if (proposed) Quiet("To propozycja agenta. Zapisanie ją przyjmie.")
+        if (proposed) Quiet("To propozycja agenta. Zapisanie ją zaakceptuje.")
         LongField("Co odkrywasz?", draft.text) { draft = draft.copy(text = it) }
         LongField("Kontekst (opcjonalnie)", draft.context) { draft = draft.copy(context = it) }
         Column {

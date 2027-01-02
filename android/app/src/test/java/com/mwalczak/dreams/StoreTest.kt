@@ -157,7 +157,7 @@ class StoreTest {
         store.reject(setOf("moon seen"))
         store.accept(setOf("note", "feeling lęk", "feeling ulga", "forest again", "river seen"))
         journal().let {
-            assertTrue(it.toDecide.isEmpty())
+            assertTrue(it.offers.isEmpty())
             assertEquals(listOf("las", "rzeka"), it.elementsOf(id).map { e -> e.name })
             assertEquals(listOf("las", "rzeka"), it.elements.map { e -> e.name })
             assertEquals(listOf("lęk", "ulga"), it.feelingsOf(id, Phase.During).map { f -> f.name })
@@ -255,7 +255,7 @@ class StoreTest {
         journal().let {
             assertEquals("Lubię ciszę.", it.insights.single().text)
             assertEquals("one that waits is not shown with the dream", listOf(own), it.insightsWith(dream).map { one -> one.id })
-            assertEquals(4, it.proposals.inInsights)
+            assertEquals(4, it.offers.size)
             assertTrue(it.proposals.byDream.isEmpty() && it.notes.isEmpty())
         }
         store.accept(setOf("a"))

@@ -98,5 +98,16 @@
       "Jeśli czat ma starą listę możliwości, powinien sam powiedzieć, jak ją odświeżyć",
       "Dostęp odbierzesz w każdej chwili: Ja → Ustawienia → ChatGPT i Claude → Rozłącz"
     ]
+  },
+  {
+    "id": 10,
+    "date": "2027-01-02",
+    "title": "Wszystkie propozycje w jednym miejscu",
+    "items": [
+      "Nowy ekran „Do akceptacji” zbiera wszystko, co proponuje połączony czat. Otworzysz go z karty na ekranie „Dziś”, a liczba przy ikonie „Dziś” mówi, ile propozycji czeka",
+      "Propozycje można filtrować według rodzaju, zaznaczać i akceptować albo odrzucać razem. Przed zbiorczym odrzuceniem aplikacja zapyta",
+      "Z każdej propozycji przejdziesz do jej snu lub wpisu, a po powrocie lista będzie tam, gdzie była",
+      "W Ja → Ustawienia → Powiadomienia możesz włączyć powiadomienie o nowych propozycjach. Na zablokowanym ekranie nie ma w nim niczego z dziennika"
+    ]
   }
 ]

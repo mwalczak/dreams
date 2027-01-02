@@ -11,6 +11,8 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.WbTwilight
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -19,13 +21,15 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -35,6 +39,7 @@ import com.mwalczak.dreams.data.EntryKind
 import com.mwalczak.dreams.data.JournalStore
 import com.mwalczak.dreams.data.Settings
 import com.mwalczak.dreams.data.Sync
+import com.mwalczak.dreams.inbox.InboxNotice
 import com.mwalczak.dreams.update.News
 import com.mwalczak.dreams.update.UpdateNotice
 import com.mwalczak.dreams.update.Updater
@@ -67,7 +72,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class InsightRoute(val id: String)
 @Serializable data class InsightFormRoute(val id: String? = null)
 @Serializable object ChatsRoute
-@Serializable object ProposedDreamsRoute
+@Serializable object InboxRoute
 
 private class Tab(val route: Any, val type: KClass<*>, val label: String, val icon: ImageVector)
 
@@ -78,12 +83,22 @@ private val TABS = listOf(
     Tab(MeRoute, MeRoute::class, "Ja", Icons.Outlined.SelfImprovement),
 )
 
+/** How many proposals wait, on the icon that leads to them. */
 @Composable
-fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, news: News, updateNotice: UpdateNotice, nav: NavHostController = rememberNavController()) {
+private fun WithCount(n: Int, icon: @Composable () -> Unit) = BadgedBox({
+    if (n > 0) Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+        Text(if (n > 99) "99+" else "$n", Modifier.semantics { contentDescription = "Do akceptacji: ${proposals(n)}" })
+    }
+}) { icon() }
+
+@Composable
+fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, news: News, updateNotice: UpdateNotice, inboxNotice: InboxNotice, openInbox: Boolean, onInboxOpened: () -> Unit) {
+    val nav = rememberNavController()
     val journal by store.journal.collectAsStateWithLifecycle()
     val synced by sync.state.collectAsStateWithLifecycle()
     val entry by nav.currentBackStackEntryAsState()
     val tab = TABS.find { entry?.destination?.hasRoute(it.type) == true }
+    val counts = journal?.let { countedBySort(it, synced.proposed) }.orEmpty()
     AskForNotices(updater, updateNotice)
     UpdatedDialog(news)
     Scaffold(
@@ -98,7 +113,7 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, 
                         NavigationBarItem(
                             one == tab,
                             { nav.navigate(one.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
-                            { Icon(one.icon, null) }, label = { Text(one.label) },
+                            { if (one.route == TodayRoute) WithCount(counts.values.sum()) { Icon(one.icon, null) } else Icon(one.icon, null) }, label = { Text(one.label) },
                             colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer, selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer, selectedTextColor = MaterialTheme.colorScheme.onSurface),
                         )
                     }
@@ -115,7 +130,7 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, 
         fun openMonth(month: YearMonth) = nav.navigate(MonthRoute(month.toString()))
         fun openElement(id: String) = nav.navigate(ElementRoute(id))
         NavHost(nav, TodayRoute, Modifier.padding(inner).consumeWindowInsets(inner)) {
-            composable<TodayRoute> { TodayScreen(all, store, synced.proposed, { nav.navigate(ProposedDreamsRoute) }, { nav.navigate(InsightsRoute) }, ::openMonth, { nav.navigate(DreamFormRoute(kind = it)) }, ::open) }
+            composable<TodayRoute> { TodayScreen(all, store, counts, { nav.navigate(InboxRoute) }, { nav.navigate(DreamFormRoute(kind = it)) }, ::open) }
             composable<JournalRoute> { JournalScreen(all, { nav.navigate(DreamFormRoute(day = it?.toString())) }, ::openMonth, ::open) }
             composable<AtlasRoute> { AtlasScreen(all, { nav.navigate(ElementRoute(it)) }, { nav.navigate(EmotionRoute(it)) }, ::open) }
             composable<MeRoute> { MeScreen({
@@ -166,9 +181,16 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, 
             }
             composable<EmotionRoute> { EmotionScreen(it.toRoute<EmotionRoute>().name, all, nav::popBackStack, ::open) }
             composable<ModuleRoute> { ModuleScreen(it.toRoute<ModuleRoute>().module, nav::popBackStack) }
-            composable<SettingsRoute> { SettingsScreen(settings, sync, updater, news, updateNotice, { nav.navigate(ChatsRoute) }, nav::popBackStack) }
+            composable<SettingsRoute> { SettingsScreen(settings, sync, updater, news, updateNotice, inboxNotice, { nav.navigate(ChatsRoute) }, nav::popBackStack) }
             composable<ChatsRoute> { ChatsScreen(sync, nav::popBackStack) }
-            composable<ProposedDreamsRoute> { ProposedDreamsScreen(sync, nav::popBackStack, ::open) }
+            composable<InboxRoute> { InboxScreen(all, store, sync, inboxNotice, nav::popBackStack, ::open, ::openInsight, { nav.navigate(InsightFormRoute(it)) }, ::openMonth) }
+        }
+        LaunchedEffect(openInbox) {
+            if (openInbox) {
+                // What was open, maybe half written, stays under it.
+                nav.navigate(InboxRoute) { launchSingleTop = true }
+                onInboxOpened()
+            }
         }
     }
 }

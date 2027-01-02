@@ -262,16 +262,15 @@ class ScreensTest {
             notes = listOf(Note(newId(), NoteKind.Interpretation, dream.id, origin = Origin.Agent, day = dream.day, text = "Może chodzi o ciszę.", proposed = true, stamp = Stamp(Instant.now()))),
             occurrences = listOf(Occurrence(newId(), dream.id, element.id, Stamp(Instant.now()), proposed = true)),
         ))
-        await("2 propozycje od agenta")
-        screen.onNodeWithText("Do przejrzenia").performScrollTo()
-        picture("16-do-przejrzenia")
-        screen.onNodeWithText("2 propozycje od agenta").performScrollTo().performClick()
+        await("Do akceptacji: 2 propozycje")
+        picture("16-dzis-propozycje")
+        screen.onNodeWithText("Biblioteka pod jeziorem").performScrollTo().performClick()
         await("Propozycje agenta AI")
         picture("17-propozycje")
-        screen.onNodeWithContentDescription("Przyjmij: Nowa interpretacja, Może chodzi o ciszę.").performScrollTo().performClick()
+        screen.onNodeWithContentDescription("Akceptuj: Nowa interpretacja, Może chodzi o ciszę.").performScrollTo().performClick()
         screen.waitUntil(10_000) { store.journal.value!!.notesOf(dream.id, NoteKind.Interpretation).any { it.origin == Origin.Agent } }
         screen.onNodeWithContentDescription("Odrzuć: Symbol, zegar").performScrollTo().performClick()
-        screen.waitUntil(10_000) { store.journal.value!!.toDecide.isEmpty() }
+        screen.waitUntil(10_000) { store.journal.value!!.offers.isEmpty() }
         assertEquals(0, store.journal.value!!.elements.count { it.name == "zegar" })
     }
 
@@ -288,33 +287,34 @@ class ScreensTest {
         val sync = (app.opened.value as Opened.Ready).sync
         runBlocking { sync.signIn("google") }
         val before = store.journal.value!!.dreams.size
-        await("Nowe sny od agenta")
-        screen.onNodeWithText("Nowe sny od agenta").performScrollTo()
+        await("Nowe sny: 3")
         picture("19-nowe-sny-dzis")
-        touch("Nowe sny od agenta")
+        touch("Przejrzyj propozycje")
         await("Sad z latarniami")
         picture("20-nowe-sny")
         screen.onAllNodesWithText("Pokaż całość i dodatki (4)").onFirst().performClick()
         await("Odznacz to, czego nie chcesz")
         screen.onNodeWithText("Droga przez zmianę.").performClick()
-        screen.onNodeWithContentDescription("Zmień: Cień").performScrollTo().performClick()
+        screen.onNodeWithContentDescription("Edytuj: Cień").performScrollTo().performClick()
         await("Gotowe")
         screen.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("Wędrowiec")
         touch("Gotowe")
         await("Wędrowiec")
         picture("21-nowy-sen-calosc")
-        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Przyjmij: Sad z latarniami"))
-        screen.onNodeWithContentDescription("Przyjmij: Sad z latarniami").performClick()
-        await("Dodano do dziennika: 1 sen.")
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Akceptuj: Sad z latarniami"))
+        screen.onNodeWithContentDescription("Akceptuj: Sad z latarniami").performClick()
+        await("Zaakceptowano: 1 propozycja.")
         assertEquals(setOf(1), server.decisions.single().accept.single().without.notes)
         assertEquals(mapOf(0 to "Wędrowiec"), server.decisions.single().accept.single().edited.elements)
         screen.waitUntil(10_000) { store.journal.value!!.dreams.size == before + 1 }
 
-        // All at once leaves those that look the same.
-        screen.waitUntil(10_000) { screen.onAllNodes(hasText("Przyjmij bez możliwych powtórzeń (1)") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        touch("Przyjmij bez możliwych powtórzeń (1)")
-        await("Pozostałe wyglądają na powtórzone")
-        screen.onNode(hasText("Przyjmij") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        // All at once can leave those that look the same.
+        screen.waitUntil(10_000) { screen.onAllNodes(hasText("Zaznacz wszystkie widoczne (2)")).fetchSemanticsNodes().isNotEmpty() }
+        touch("Zaznacz wszystkie widoczne (2)")
+        screen.waitUntil(10_000) { screen.onAllNodes(hasText("Akceptuj (2)") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        touch("Akceptuj (2)")
+        await("Niektóre sny mogą się powtarzać")
+        touch("Akceptuj bez nich (1)")
         screen.waitUntil(10_000) { server.proposed.keys == setOf("p3") }
         await("Może to ten sam wpis: Biblioteka pod jeziorem")
         picture("22-mozliwe-powtorzenie")
@@ -335,28 +335,117 @@ class ScreensTest {
             notes = listOf(note(NoteKind.Title, "Księga"), note(NoteKind.Interpretation, "Droga w głąb", Origin.Archive), note(NoteKind.Association, "Zapach starych książek"), note(NoteKind.Summary, "Dużo wody.").copy(dreamId = null, day = month.atDay(1))),
             links = listOf(DreamLink(newId(), dream.id, other.id, Stamp(Instant.now()), "W obu coś się otwiera.", proposed = true)),
         ))
-        await("Podsumowanie: ")
-        screen.onNodeWithText("propozycja od agenta").performScrollTo()
-        picture("26-do-przejrzenia")
-        screen.onNodeWithText("propozycja od agenta").performClick()
+        await("Podsumowania miesięczne: 1")
+        touch("Przejrzyj propozycje")
+        await("Podsumowania miesięczne (1)")
+        touch("Podsumowania miesięczne (1)")
+        screen.onNodeWithText("Miesiąc: ${month.named()}").performClick()
         await("Propozycje agenta AI")
         picture("27-podsumowanie-miesiaca")
-        screen.onNodeWithContentDescription("Przyjmij: Podsumowanie miesiąca, Dużo wody.").performScrollTo().performClick()
+        screen.onNodeWithContentDescription("Akceptuj: Podsumowanie miesiąca, Dużo wody.").performScrollTo().performClick()
         screen.waitUntil(10_000) { store.journal.value!!.summariesOf(month).size == 1 }
         screen.onNodeWithContentDescription("Wróć").performClick()
 
-        await("4 propozycje od agenta")
-        screen.onNodeWithText("4 propozycje od agenta").performScrollTo().performClick()
+        // The filter stayed, and nothing is left under it.
+        await("Podsumowania miesięczne (0)")
+        touch("Wszystkie (4)")
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Księga"))
+        picture("26-do-akceptacji")
+        screen.onAllNodes(hasText("Sen: Biblioteka pod jeziorem", substring = true)).onFirst().performClick()
         await("Interpretacja archiwalna")
         picture("28-propozycje")
-        screen.onNodeWithContentDescription("Zmień: Tytuł, Księga").performScrollTo().performClick()
-        await("Przyjmij po zmianie")
+        screen.onNodeWithContentDescription("Edytuj: Tytuł, Księga").performScrollTo().performClick()
+        await("Zapisz i akceptuj")
         screen.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("Pusta księga")
-        touch("Przyjmij po zmianie")
+        touch("Zapisz i akceptuj")
         screen.waitUntil(10_000) { store.journal.value!!.dream(dream.id)!!.title == "Pusta księga" }
         assertEquals(dream.original, store.journal.value!!.dream(dream.id)!!.original)
-        screen.onNode(hasContentDescription("Przyjmij: Powiązanie ze snem", substring = true)).performScrollTo().performClick()
+        screen.onNode(hasContentDescription("Akceptuj: Powiązanie ze snem", substring = true)).performScrollTo().performClick()
         await("W obu coś się otwiera.")
+    }
+
+    @Test
+    fun `chosen proposals are decided together, and the list stays as it was`() {
+        await("Biblioteka pod jeziorem")
+        val dreams = store.journal.value!!.dreams.filter { it.title != null }.sortedByDescending { it.day }
+        fun note(i: Int, kind: NoteKind, text: String) = Note("n$i", kind, dreams[i % 3].id, origin = Origin.Agent, day = LocalDate.now(), text = text, proposed = true, stamp = Stamp(Instant.now().minusSeconds(i.toLong())))
+        TestDreamsApp.insert(screen.activity, Everything(
+            notes = (1..12).map { note(it, NoteKind.Interpretation, "Zmyślona hipoteza $it") } + note(20, NoteKind.Association, "Zmyślone skojarzenie") + note(21, NoteKind.Edited, "Długi zmyślony tekst. ".repeat(40)),
+        ))
+        await("Do akceptacji: 14 propozycji")
+        picture("45-karta-i-licznik")
+        touch("Przejrzyj propozycje")
+        await("Interpretacje (12)")
+        picture("46-do-akceptacji")
+        touch("Interpretacje (12)")
+        screen.onNodeWithText("Zmyślone skojarzenie").assertDoesNotExist()
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Akceptuj: Nowa interpretacja, Zmyślona hipoteza 9"))
+        screen.onNodeWithContentDescription("Zaznacz: Nowa interpretacja, Zmyślona hipoteza 9").performClick()
+        await("Akceptuj (1)")
+
+        // To the dream and back: the same filter, place and choice.
+        screen.onAllNodes(hasText("Sen: ", substring = true) and hasClickAction()).onLast().performScrollTo().performClick()
+        await("Propozycje agenta AI")
+        screen.onNodeWithContentDescription("Wróć").performClick()
+        await("Akceptuj (1)")
+        screen.onNodeWithText("Zmyślona hipoteza 9").assertIsDisplayed()
+        picture("47-zaznaczone")
+        touch("Akceptuj (1)")
+        screen.waitUntil(10_000) { store.journal.value!!.notes.any { it.id == "n9" } }
+
+        // What the filter hides isn't rejected with the rest.
+        screen.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
+        await("Zaakceptowano: 1 propozycja.")
+        touch("Zaznacz wszystkie widoczne (11)")
+        touch("Odrzuć (11)")
+        await("Odrzucić 11 propozycji?")
+        picture("48-odrzucanie", "Odrzuć zaznaczone")
+        touch("Wróć")
+        assertEquals(13, store.journal.value!!.offers.size)
+        touch("Odrzuć (11)")
+        touch("Odrzuć zaznaczone")
+        screen.waitUntil(10_000) { store.journal.value!!.offers.size == 2 }
+        touch("Wszystkie (2)")
+        await("Zmyślone skojarzenie")
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Pokaż całość"))
+    }
+
+    @Test
+    fun `new proposals are told about only when asked for, and a locked screen shows nothing of them`() {
+        val app = screen.activity.application as DreamsApp
+        val system = app.getSystemService(android.app.NotificationManager::class.java)
+        val notice = app.inboxNotice
+        fun journal(vararg ids: String) = com.mwalczak.dreams.data.Journal(proposals = com.mwalczak.dreams.data.Proposals(notes = ids.map { Note(it, NoteKind.Interpretation, "d", day = LocalDate.now(), text = "Zmyślona tajemnica", stamp = Stamp(Instant.now()), proposed = true) }))
+        notice.tell(journal("a"), 0)
+        assertEquals(0, system.activeNotifications.size)
+
+        tab("Ja")
+        screen.onNodeWithText("Ustawienia").performScrollTo().performClick()
+        screen.onNodeWithText("Powiadamiaj o nowych propozycjach").performScrollTo().performClick()
+        picture("49-powiadomienia")
+        assertTrue(notice.on.value)
+        org.robolectric.Shadows.shadowOf(system).setNotificationsEnabled(true)
+        notice.tell(journal("a"), 1)
+        val told = system.activeNotifications.single().notification
+        fun words(one: android.app.Notification) = one.extras.getCharSequence("android.title").toString() + one.extras.getCharSequence("android.text")
+        assertEquals("Nowe propozycjeDo akceptacji: 2 propozycje.", words(told))
+        assertEquals(android.app.Notification.VISIBILITY_PRIVATE, told.visibility)
+        assertEquals("Nowe propozycjeDotknij, aby otworzyć aplikację.", words(told.publicVersion))
+
+        // Not again about the same ones, nor about those seen in the app.
+        system.cancelAll()
+        notice.tell(journal("a"), 1)
+        notice.seen(journal("a", "b"), 1)
+        notice.tell(journal("b"), 1)
+        assertEquals(0, system.activeNotifications.size)
+        notice.tell(journal("b"), 2)
+        assertEquals(1, system.activeNotifications.size)
+        notice.turn(false)
+        assertEquals(0, system.activeNotifications.size)
+
+        // Touching it leads to the list.
+        screen.activity.runOnUiThread { MainActivity::class.java.getDeclaredMethod("onNewIntent", android.content.Intent::class.java).apply { isAccessible = true }.invoke(screen.activity, android.content.Intent(com.mwalczak.dreams.inbox.InboxNotice.OPEN)) }
+        await("Nic nie czeka na Twoją decyzję.")
     }
 
     @Test
@@ -440,13 +529,14 @@ class ScreensTest {
             ties = listOf(Tie("t", "x", dream.id, stamp)),
             notes = listOf(Note("n", NoteKind.Interpretation, origin = Origin.Agent, day = LocalDate.now(), text = "Może to był początek stawiania granic.", stamp = stamp, proposed = true, aboutId = "x")),
         ))
-        await("2 propozycje od agenta")
-        screen.onNodeWithText("2 propozycje od agenta").performScrollTo().performClick()
+        await("Wewnętrzne odkrycia: 2")
+        tab("Ja")
+        screen.onNodeWithText("Wewnętrzne odkrycia").performScrollTo().performClick()
         await("Propozycje agenta AI")
         picture("40-odkrycia-propozycje")
         screen.onNodeWithContentDescription("Odrzuć: Zmyślona myśl do odrzucenia.").performScrollTo().performClick()
         screen.waitUntil(10_000) { store.journal.value!!.proposals.insights.size == 1 }
-        screen.onNode(hasText("Zmień")).performClick()
+        screen.onNode(hasText("Edytuj")).performClick()
         await("To propozycja agenta")
         picture("41-odkrycie-formularz")
         screen.onNode(hasText("Lato po maturze") and hasSetTextAction()).performTextReplacement("Lato po zmyślonej maturze")
@@ -456,7 +546,7 @@ class ScreensTest {
         screen.onNodeWithText("Wtedy pierwszy raz", substring = true).performClick()
         await("Lato po zmyślonej maturze")
         picture("43-odkrycie")
-        screen.onNodeWithText("Przyjmij").performScrollTo().performClick()
+        screen.onNodeWithText("Akceptuj").performScrollTo().performClick()
         await("Interpretacje agenta")
         picture("44-odkrycie-interpretacja")
         screen.onNodeWithText(dream.name).performScrollTo().performClick()

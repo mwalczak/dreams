@@ -113,6 +113,9 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
 
     private fun now() = clock.instant()
 
+    /** As it is saved now, also when no screen is open. */
+    suspend fun read(): Journal = dao.journal()
+
     /** Lets [Sync] change the tables while nothing is being written here. */
     suspend fun <T> exclusively(block: suspend () -> T): T = writing.withLock { block() }
 

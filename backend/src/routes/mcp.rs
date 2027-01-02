@@ -379,7 +379,7 @@ fn tools() -> Vec<Tool> {
             "propose_additions",
             "Zaproponuj dodatki do snów",
             Does::Propose,
-            "Proposes additions to dreams that are in the journal: a title, a tidied version of the text, an association or a reflection that the user said, an interpretation, an emotion, a symbol, person, place or archetype, or a connection with another dream; also a summary of a month, and an insight of the user (Ja → Wewnętrzne odkrycia). They wait in the app for the user's decision; the original stays. Show the user first and wait for their yes. All are saved or, on a mistake, none.",
+            "Proposes additions to dreams that are in the journal: a title, a tidied version of the text, an association or a reflection that the user said, an interpretation, an emotion, a symbol, person, place or archetype, or a connection with another dream; also a summary of a month, and an insight of the user (Ja → Wewnętrzne odkrycia). They wait in the app, in Dziś → Do akceptacji, for the user's decision; the original stays. Show the user first and wait for their yes. All are saved or, on a mistake, none.",
             json!({ "proposals": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "oneOf": [
                 {
                     "type": "object", "required": ["dream_id", "type", "text"],
@@ -461,7 +461,7 @@ fn tools() -> Vec<Tool> {
             "propose_dreams",
             "Zaproponuj nowe sny",
             Does::Propose,
-            "Proposes whole dreams that aren't in the journal yet: one the user just told you, or many from their notes. They wait in the app, in Dziś → Nowe sny od agenta, until the user accepts them. Never make a dream up. Show the user first and wait for their yes; for many, send a dry run before. The answer says what is wrong with each and what looks like a repetition. Sending the same again adds nothing twice.",
+            "Proposes whole dreams that aren't in the journal yet: one the user just told you, or many from their notes. They wait in the app, in Dziś → Do akceptacji, until the user accepts them. Never make a dream up. Show the user first and wait for their yes; for many, send a dry run before. The answer says what is wrong with each and what looks like a repetition. Sending the same again adds nothing twice.",
             json!({
                 "dry_run": { "type": "boolean", "description": "Checks everything and saves nothing" },
                 "dreams": { "type": "array", "minItems": 1, "maxItems": 100, "items": {

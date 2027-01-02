@@ -42,8 +42,11 @@ data class Journal(
     /** The last dream that has something to read. */
     val latestDream get() = chronicle.firstOrNull { it.kind == EntryKind.Dream }
 
-    /** Dreams on which the user has something to decide. */
-    val toDecide get() = chronicle.filter { it.id in proposals.byDream || it.id in conflicts }
+    /** Dreams changed in two places, of which the user has to choose one version. */
+    val inTwoVersions get() = chronicle.filter { it.id in conflicts }
+
+    /** What waits for a decision, for the inbox. */
+    val offers: List<Offer> by lazy { offersOf(this) }
 
     fun notesOf(dreamId: String, kind: NoteKind) = notesByDream[dreamId].orEmpty().filter { it.kind == kind }.sortedBy { it.stamp.createdAt }
     /** What to read first: the last edited version that the user wrote or accepted, or else the original. */
@@ -161,9 +164,6 @@ data class Proposals(
     fun of(dreamId: String) = Proposals(notes.filter { it.dreamId == dreamId }, feelings.filter { it.dreamId == dreamId }, occurrences.filter { it.dreamId == dreamId }, elements, links.filter { it.dreamId == dreamId })
 
     fun about(id: String) = Proposals(notes.filter { it.aboutId == id })
-    /** How many wait in the insights. */
-    val inInsights get() = insights.size + notes.count { note -> note.aboutId != null && insights.none { it.id == note.aboutId } }
-
     /** Summaries by their months, the newest first. */
     val summaries: Map<YearMonth, List<Note>> get() = notes.filter { it.kind == NoteKind.Summary }.groupBy { YearMonth.from(it.day) }.toSortedMap(reverseOrder())
 }

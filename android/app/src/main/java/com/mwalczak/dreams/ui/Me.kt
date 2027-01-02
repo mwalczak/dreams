@@ -35,6 +35,7 @@ import com.mwalczak.dreams.BuildConfig
 import com.mwalczak.dreams.data.Look
 import com.mwalczak.dreams.data.Settings
 import com.mwalczak.dreams.data.Sync
+import com.mwalczak.dreams.inbox.InboxNotice
 import com.mwalczak.dreams.update.News
 import com.mwalczak.dreams.update.UpdateNotice
 import com.mwalczak.dreams.update.Updater
@@ -81,7 +82,7 @@ fun ModuleScreen(module: Module, onBack: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(settings: Settings, sync: Sync, updater: Updater, news: News, updateNotice: UpdateNotice, onChats: () -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(settings: Settings, sync: Sync, updater: Updater, news: News, updateNotice: UpdateNotice, inboxNotice: InboxNotice, onChats: () -> Unit, onBack: () -> Unit) {
     val look by settings.look.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
         BackBar("Ustawienia", onBack)
@@ -96,6 +97,7 @@ fun SettingsScreen(settings: Settings, sync: Sync, updater: Updater, news: News,
                 Quiet("Możesz dać czatowi dostęp do dziennika. Sama aplikacja nie korzysta z AI.")
                 TextLink("Jak połączyć czat", onChats)
             }
+            Section("Powiadomienia") { NoticeSwitch(inboxNotice) }
             AboutSection(updater, news, updateNotice)
         }
     }

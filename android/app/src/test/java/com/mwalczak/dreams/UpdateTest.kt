@@ -23,7 +23,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.view.drawToBitmap
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.work.Configuration
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.mwalczak.dreams.update.News
@@ -50,9 +49,7 @@ import org.robolectric.annotation.Config
 private const val SLOW = 60_000L
 
 /** Build 5 of the app, with a GitHub of its own. */
-class ReleasedApp : TestDreamsApp(), Configuration.Provider {
-    // Robolectric starts the app before what sets this up on a phone.
-    override val workManagerConfiguration get() = Configuration.Builder().build()
+class ReleasedApp : TestDreamsApp() {
     @Volatile var latest = 7
     @Volatile var apkStatus = 200
 

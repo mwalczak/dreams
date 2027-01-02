@@ -73,13 +73,13 @@ ChatGPT i Claude łączą się przez MCP ([mcp.md](mcp.md)). Kluczy dla agentów
 
 Czat może tylko czytać dziennik i dodawać propozycje: tytuł, wersję poprawioną, skojarzenie i refleksję z wypowiedzi użytkowniczki,
 interpretację (nową albo archiwalną), emocję, symbol, powiązanie snów, podsumowanie miesiąca, wewnętrzne odkrycie albo cały nowy sen. Każdą można
-przyjąć, zmienić przed przyjęciem albo odrzucić; oryginału snu zmienić się nie da. Propozycja nie
+zaakceptować, zmienić przed akceptacją albo odrzucić, przy śnie albo zbiorczo w *Dziś → Do akceptacji*; oryginału snu zmienić się nie da. Propozycja nie
 liczy się w atlasie ani wyszukiwaniu, dopóki nie zostanie przyjęta.
 
 ### Nowe sny od agenta
 
 Całe sny, pojedynczo albo partiami do 100, czekają w osobnej tabeli `dream_proposals`, a nie w `records`. Telefon nie dostaje ich
-z dziennikiem, więc starsza wersja aplikacji też ich nie pomyli z zapisanymi. Kolejkę widać w *Dziś → Nowe sny od agenta*, tylko z siecią.
+z dziennikiem, więc starsza wersja aplikacji też ich nie pomyli z zapisanymi. Kolejkę widać razem z innymi propozycjami w *Dziś → Do akceptacji*, tylko z siecią.
 
 - **Bez duplikatów:** `source` i `external_id` razem wskazują wpis. Wysłany drugi raz niczego nie zmienia, także po odrzuceniu.
 - **Próba (`dry_run`)** sprawdza wszystko i pokazuje podgląd, a niczego nie zapisuje. Wpis z błędem nie zatrzymuje pozostałych.

@@ -47,6 +47,9 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
     private var token: String? = null
     private val _state = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = _state
+    private val _queue = MutableStateFlow<List<ProposedDream>>(emptyList())
+    /** The whole dreams that wait, as they were last read: kept only while the app runs, never saved on the phone. */
+    val queue: StateFlow<List<ProposedDream>> = _queue
 
     init {
         // A session that can't be opened is as good as none.
@@ -104,19 +107,21 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
     private fun forget(expired: Boolean) {
         secrets[SESSION] = null
         token = null
+        _queue.value = emptyList()
         _state.update { it.copy(account = null, expired = expired, proposed = 0) }
     }
 
     suspend fun chats(): List<Chat> = asUser { api.chats(it) }
     suspend fun disconnect(chat: Chat): List<Chat> = asUser { api.disconnect(it, chat.id); api.chats(it) }
 
-    /** All that waits, the oldest first. Only shown, never saved on the phone. */
+    /** Reads all that waits, the oldest first. */
     suspend fun proposedDreams(): List<ProposedDream> = asUser { token ->
         val all = mutableListOf<ProposedDream>()
         do {
             val page = api.proposedDreams(token, all.lastOrNull()?.id)
             all += page.items
         } while (page.more && page.items.isNotEmpty())
+        _queue.value = all
         _state.update { it.copy(proposed = all.size) }
         all
     }
@@ -166,6 +171,7 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
         } catch (_: SerializationException) {
             return
         }
+        if (count == 0) _queue.value = emptyList()
         _state.update { it.copy(proposed = count) }
     }
 

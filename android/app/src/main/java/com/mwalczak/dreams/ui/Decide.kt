@@ -23,11 +23,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.mwalczak.dreams.data.Dream
+import com.mwalczak.dreams.data.DreamLink
+import com.mwalczak.dreams.data.Feeling
+import com.mwalczak.dreams.data.Insight
 import com.mwalczak.dreams.data.Journal
+import com.mwalczak.dreams.data.Note
 import com.mwalczak.dreams.data.NoteKind
+import com.mwalczak.dreams.data.Occurrence
 import com.mwalczak.dreams.data.Origin
 import com.mwalczak.dreams.data.Proposals
 import com.mwalczak.dreams.data.Recall
+import com.mwalczak.dreams.data.Record
 
 // What waits for the user's decision.
 
@@ -55,46 +61,65 @@ private fun Version(where: String, dream: Dream, than: Dream, choose: String, on
     OutlinedButton(onChoose, Modifier.semantics { contentDescription = "$choose: ${where.lowercase()}" }) { Text(choose) }
 }
 
-/** [onAccept] gets the user's text when they changed the agent's. */
-@Composable
-fun ProposalList(proposals: Proposals, journal: Journal, onAccept: (id: String, edited: String?) -> Unit, onReject: (Set<String>) -> Unit) = Raised("Propozycje agenta AI") {
-    Quiet("Nic nie trafi do Twojego dziennika, dopóki tego nie przyjmiesz. Każdą propozycję możesz najpierw zmienić.")
-    @Composable
-    fun proposal(id: String, what: String, text: String, editable: String = text, about: String? = null) = key(id) { Proposal(what, text, editable, about, { onAccept(id, it) }) { onReject(setOf(id)) } }
-    proposals.notes.sortedBy { ORDER.indexOf(it.kind) }.forEach { note ->
-        val (what, about) = when (note.kind) {
-            NoteKind.Title -> "Tytuł" to note.dreamId?.let(journal::dream)?.title?.let { "Zastąpi obecny: $it" }
+/** How a proposal is shown. [editable] is what the user can change in it. */
+class Worded(val what: String, val text: String, val about: String? = null, val editable: String = text)
+
+/** The same words on a dream, in an insight and in the inbox. */
+fun worded(record: Record, journal: Journal): Worded = when (record) {
+    is Note -> {
+        val (what, about) = when (record.kind) {
+            NoteKind.Title -> "Tytuł" to record.dreamId?.let(journal::dream)?.title?.let { "Zastąpi obecny: $it" }
             NoteKind.Edited -> "Wersja poprawiona" to "Oryginał zostanie bez zmian."
-            NoteKind.Interpretation -> if (note.origin == Origin.Archive) "Interpretacja archiwalna" to "Przepisana z Twoich dawnych notatek." else "Nowa interpretacja" to "To hipoteza agenta."
+            NoteKind.Interpretation -> if (record.origin == Origin.Archive) "Interpretacja archiwalna" to "Przepisana z Twoich dawnych notatek." else "Nowa interpretacja" to "To hipoteza agenta."
             NoteKind.Association -> "Skojarzenie" to "Spisane z Twojej wypowiedzi."
             NoteKind.Reflection -> "Refleksja" to "Spisana z Twojej wypowiedzi."
             NoteKind.Summary -> "Podsumowanie miesiąca" to null
             NoteKind.Meaning, NoteKind.Observation, NoteKind.Sighting, NoteKind.Alternative -> "Notatka" to null
         }
-        proposal(note.id, what, note.text, about = about)
+        Worded(what, record.text, about)
     }
-    proposals.feelings.forEach { proposal(it.id, "Emocja: ${it.phase.label.lowercase()}", it.worded, it.name) }
-    proposals.occurrences.forEach { seen ->
-        val element = proposals.elements.find { it.id == seen.elementId } ?: journal.element(seen.elementId) ?: return@forEach
-        proposal(seen.id, element.kind.label, element.name)
-    }
-    proposals.links.forEach { link -> journal.dream(link.otherId)?.let { proposal(link.id, "Powiązanie ze snem: ${journal.nameOf(it)}, ${it.day.long()}", link.why.orEmpty()) } }
+    is Feeling -> Worded("Emocja: ${record.phase.label.lowercase()}", record.worded, editable = record.name)
+    is Occurrence -> (journal.proposals.elements.find { it.id == record.elementId } ?: journal.element(record.elementId)).let { Worded(it?.kind?.label.orEmpty(), it?.name.orEmpty()) }
+    is DreamLink -> Worded(journal.dream(record.otherId).let { "Powiązanie ze snem: " + if (it == null) "" else "${journal.nameOf(it)}, ${it.day.long()}" }, record.why.orEmpty())
+    is Insight -> Worded(
+        "Wewnętrzne odkrycie", record.text,
+        listOfNotNull(
+            (record.day?.long() ?: "Bez daty") + if (record.dayCertain) "" else " (data niepewna)", record.context.ifEmpty { null },
+            "Jest też interpretacja agenta. Zdecydujesz o niej osobno, gdy zaakceptujesz odkrycie.".takeIf { journal.proposals.about(record.id).notes.isNotEmpty() },
+        ).joinToString("\n"),
+    )
+    else -> Worded("", "")
+}
+
+/** [onAccept] gets the user's text when they changed the agent's. */
+@Composable
+fun ProposalList(proposals: Proposals, journal: Journal, onAccept: (id: String, edited: String?) -> Unit, onReject: (Set<String>) -> Unit) = Raised("Propozycje agenta AI") {
+    Quiet("Nic nie trafi do Twojego dziennika, dopóki tego nie zaakceptujesz. Każdą propozycję możesz najpierw zmienić.")
+    val all = proposals.notes.sortedBy { ORDER.indexOf(it.kind) } + proposals.feelings + proposals.occurrences.filter { seen -> (proposals.elements + journal.elements).any { it.id == seen.elementId } } +
+        proposals.links.filter { journal.dream(it.otherId) != null }
+    all.forEach { one -> key(one.id) { Proposal(worded(one, journal), { onAccept(one.id, it) }) { onReject(setOf(one.id)) } } }
 }
 
 private val ORDER = listOf(NoteKind.Title, NoteKind.Edited, NoteKind.Association, NoteKind.Interpretation, NoteKind.Reflection)
 
 @Composable
-private fun Proposal(what: String, text: String, editable: String, about: String?, onAccept: (edited: String?) -> Unit, onReject: () -> Unit) = Column {
+private fun Proposal(it: Worded, onAccept: (edited: String?) -> Unit, onReject: () -> Unit) = Column {
     var editing by rememberSaveable { mutableStateOf(false) }
-    Quiet(what)
-    Text(text, style = MaterialTheme.typography.bodyLarge)
-    if (about != null) Text(about, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
-    Wrapped {
-        OutlinedButton({ onAccept(null) }, Modifier.semantics { contentDescription = "Przyjmij: $what, $text" }) { Text("Przyjmij") }
-        TextButton({ editing = true }, Modifier.semantics { contentDescription = "Zmień: $what, $text" }) { Text("Zmień") }
-        TextButton(onReject, Modifier.semantics { contentDescription = "Odrzuć: $what, $text" }) { Text("Odrzuć") }
-    }
-    if (editing) WritingSheet(what, "", { editing = false }, editable, "Przyjmij po zmianie") { onAccept(it) }
+    Quiet(it.what)
+    Text(it.text, style = MaterialTheme.typography.bodyLarge)
+    if (it.about != null) Text(it.about, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
+    DecisionButtons("${it.what}, ${it.text}", true, { onAccept(null) }, { editing = true }, onReject)
+    if (editing) WritingSheet(it.what, "", { editing = false }, it.editable, SAVE_AND_ACCEPT) { onAccept(it) }
+}
+
+const val SAVE_AND_ACCEPT = "Zapisz i akceptuj"
+
+/** The same three everywhere. [name] tells them apart for someone who doesn't see the screen. */
+@Composable
+fun DecisionButtons(name: String, enabled: Boolean, onAccept: () -> Unit, onEdit: (() -> Unit)?, onReject: () -> Unit) = Wrapped {
+    OutlinedButton(onAccept, Modifier.semantics { contentDescription = "Akceptuj: $name" }, enabled) { Text("Akceptuj") }
+    if (onEdit != null) TextButton(onEdit, Modifier.semantics { contentDescription = "Edytuj: $name" }, enabled) { Text("Edytuj") }
+    TextButton(onReject, Modifier.semantics { contentDescription = "Odrzuć: $name" }, enabled) { Text("Odrzuć") }
 }
 
 @Composable

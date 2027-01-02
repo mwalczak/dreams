@@ -14,6 +14,7 @@ import com.mwalczak.dreams.data.Settings
 import com.mwalczak.dreams.data.Sync
 import com.mwalczak.dreams.data.openEncrypted
 import com.mwalczak.dreams.data.sampleJournal
+import com.mwalczak.dreams.inbox.InboxNotice
 import com.mwalczak.dreams.update.News
 import com.mwalczak.dreams.update.Releases
 import com.mwalczak.dreams.update.UpdateNotice
@@ -24,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 sealed interface Opened {
@@ -40,6 +42,7 @@ open class DreamsApp : Application() {
     lateinit var news: News private set
     lateinit var updater: Updater private set
     lateinit var updateNotice: UpdateNotice private set
+    lateinit var inboxNotice: InboxNotice private set
     private val _opened = MutableStateFlow<Opened>(Opened.NotYet)
     val opened: StateFlow<Opened> = _opened
 
@@ -58,6 +61,8 @@ open class DreamsApp : Application() {
         updater = Updater(this, scope, build, news, latestReleaseUrl, ::newsUrl)
         updateNotice = UpdateNotice(this, updater)
         scope.launch { updateNotice.start() }
+        inboxNotice = InboxNotice(this)
+        scope.launch { inboxNotice.start() }
         scope.launch(Dispatchers.IO) {
             _opened.value = try {
                 val secrets = Secrets(this@DreamsApp, seal)
@@ -79,6 +84,14 @@ open class DreamsApp : Application() {
             store.startWith(sampleJournal(LocalDate.now()))
             settings.tryOut(true)
         }
+    }
+
+    /** Looks for new proposals while the app is closed. */
+    suspend fun checkInbox() {
+        val ready = opened.first { it != Opened.NotYet } as? Opened.Ready ?: return
+        ready.sync.run()
+        val state = ready.sync.state.value
+        if (state.account != null) inboxNotice.tell(ready.store.read(), state.proposed)
     }
 
     private fun fail(e: Throwable): Opened {

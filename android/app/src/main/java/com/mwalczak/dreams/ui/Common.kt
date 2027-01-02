@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -97,7 +98,7 @@ fun Wrapped(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() 
 
 /** A quiet button whose letters start where the text above them does. */
 @Composable
-fun TextLink(label: String, onClick: () -> Unit) = TextButton(onClick, contentPadding = PaddingValues(0.dp)) { Text(label) }
+fun TextLink(label: String, onClick: () -> Unit) = TextButton(onClick, shape = RectangleShape, contentPadding = PaddingValues(0.dp)) { Text(label) }
 
 /** In the style of a title, but in the colour of the button and not of titles. */
 @Composable
