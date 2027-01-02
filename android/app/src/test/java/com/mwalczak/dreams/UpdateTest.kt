@@ -2,7 +2,9 @@ package com.mwalczak.dreams
 
 import android.Manifest
 import android.app.NotificationManager
+import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Looper
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
@@ -157,6 +159,10 @@ class UpdateTest {
         await("Instaluję nową wersję")
         touch("Anuluj", dialog = true)
         await("Jest nowa wersja aplikacji: 1.7.")
+        // An answer that Android sends about it only now is no news.
+        app.sendBroadcast(Intent("com.mwalczak.dreams.INSTALL_STATUS").setPackage(app.packageName))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(app.updater.state.value.message)
 
         // The changes can be read first, and the update put off.
         touch("Zobacz zmiany")

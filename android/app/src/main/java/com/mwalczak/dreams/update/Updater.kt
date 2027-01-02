@@ -149,7 +149,8 @@ class Updater(
 
     private fun failed() {
         abandon()
-        _state.update { it.copy(progress = null, message = "Aktualizacja się nie udała. Spróbuj ponownie.") }
+        // Given up in the meantime, it is no news to the user.
+        _state.update { if (it.progress == null) it else it.copy(progress = null, message = "Aktualizacja się nie udała. Spróbuj ponownie.") }
     }
 
     private suspend fun download(target: Release) {
@@ -200,7 +201,7 @@ class Updater(
 
     private fun onStatus(intent: Intent) {
         // An answer about an attempt that was given up.
-        if (intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, NONE) != session) return
+        if (session == NONE || intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, NONE) != session) return
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
