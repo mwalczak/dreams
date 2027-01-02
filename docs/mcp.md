@@ -27,7 +27,9 @@ W Claude Code: `claude mcp add --transport http atlas https://dreams-api.walczak
 
 | Narzędzie | |
 |---|---|
-| `journal_overview`, `search_dreams`, `read_dreams`, `read_waking_days` | Czyta: przegląd, szukanie, całe sny, samopoczucie |
+| `journal_overview`, `search_dreams`, `read_dreams` | Czyta: przegląd, szukanie, całe sny z tym, co z nimi powiązane |
+| `read_waking_days` | Czyta: samopoczucie i refleksje, a w `entries` wewnętrzne odkrycia, rytuały i synchroniczności |
+| `look_at_photo` | Pokazuje jedno zdjęcie rytuału; cięższe niż 500 KB serwer zmniejsza. ChatGPT może go nie obejrzeć: są zgłoszenia, że gubi obrazy z MCP |
 | `propose_additions` | Proponuje tytuł, wersję poprawioną, skojarzenie, refleksję, interpretację, emocję, symbol, powiązanie snów, podsumowanie miesiąca, wewnętrzne odkrycie |
 | `propose_dreams`, `list_proposed_dreams` | Proponuje całe nowe sny i sprawdza, co się z nimi stało |
 | `search_reports`, `read_report_comments`, `report_idea_or_bug` | Zgłoszenia pomysłów i błędów aplikacji |

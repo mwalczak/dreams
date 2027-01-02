@@ -9,6 +9,7 @@ use axum::{
     middleware::{Next, from_fn_with_state},
     response::{IntoResponse, Response},
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
@@ -24,7 +25,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{agent, dreams, oauth::SCOPE, report_files, reports};
+use super::{agent, dreams, oauth::SCOPE, photos, report_files, reports};
 use crate::{
     AppState,
     auth::Principal,
@@ -100,6 +101,13 @@ impl ServerHandler for Server {
         let user = context.extensions.get::<Parts>().and_then(|p| p.extensions.get::<Principal>()).cloned();
         let user = user.ok_or_else(|| ErrorData::internal_error("nobody is signed in", None))?;
         let given = Value::Object(call.arguments.unwrap_or_default());
+        if call.name == "look_at_photo" {
+            return Ok(match self.photo(&user, given).await {
+                Ok(shown) => CallToolResult::success(shown),
+                Err(e) => CallToolResult::error(vec![ContentBlock::text(e.message())]),
+            }
+            .into());
+        }
         let Some(answer) = self.call(&call.name, user, given).await else {
             return Err(ErrorData::invalid_params("there is no such tool", None));
         };
@@ -114,6 +122,11 @@ impl ServerHandler for Server {
 #[derive(Deserialize)]
 struct Ids {
     ids: Vec<Uuid>,
+}
+
+#[derive(Deserialize)]
+struct OnePhoto {
+    id: Uuid,
 }
 
 #[derive(Deserialize)]
@@ -173,6 +186,15 @@ impl Server {
         told(&self.journal(user).await?.read(&ids))
     }
 
+    async fn photo(&self, user: &Principal, given: Value) -> ApiResult<Vec<ContentBlock>> {
+        let OnePhoto { id } = read(given)?;
+        let jpeg = photos::for_chat(&self.0, user.id, id).await?;
+        Ok(vec![
+            ContentBlock::text(told(&json!({ "photo": id }))?),
+            ContentBlock::image(STANDARD.encode(jpeg), "image/jpeg"),
+        ])
+    }
+
     async fn days(&self, user: &Principal, given: Value) -> ApiResult<String> {
         let days: Days = read(given)?;
         told(&self.journal(user).await?.days(&days))
@@ -226,7 +248,7 @@ struct WithTools<T> {
     tools_now: Value,
 }
 
-const IF_OLD: &str = "What this server can do today. Your own list of tools may be older, from the day the user connected this chat. If it has all of this, don't mention it. If a kind of addition is missing from your propose_additions, you can still send it there: its fields are in `additions` in journal_overview. If that fails, or the user needs a tool that you don't have, tell them that their chat has an old list and how to refresh it: in ChatGPT, open https://chatgpt.com/plugins, choose Atlas and Refresh; in Claude, disconnect Atlas in https://claude.ai/customize/connectors and connect it again. Then start a new conversation.";
+const IF_OLD: &str = "What this server can do today. Your own list of tools may be older, from the day the user connected this chat. If it has all of this, don't mention it. Insights (Wewnętrzne odkrycia), rituals and synchronicities are the `entries` in read_waking_days, and those connected with a dream are also in read_dreams. If a kind of addition is missing from your propose_additions, you can still send it there: its fields are in `additions` in journal_overview. If that fails, or the user needs a tool that you don't have, tell them that their chat has an old list and how to refresh it: in ChatGPT, open https://chatgpt.com/plugins, choose Atlas and Refresh; in Claude, disconnect Atlas in https://claude.ai/customize/connectors and connect it again. Then start a new conversation.";
 
 /// The kinds of `propose_additions` with their fields, as the list of tools has them.
 fn additions(tools: &[Tool]) -> &Value {
@@ -309,7 +331,7 @@ fn tools() -> Vec<Tool> {
             "journal_overview",
             "Przegląd dziennika",
             Does::Read,
-            "How many dreams there are and from when, which symbols, people, places, archetypes and emotions come back in them and in how many dreams, and what symbols mean to the user. A good first step.",
+            "How many dreams there are and from when, which symbols, people, places, archetypes and emotions come back in them and in how many dreams, what symbols mean to the user, and how many insights, rituals and synchronicities there are. A good first step.",
             json!({}),
             json!([]),
         ),
@@ -333,17 +355,25 @@ fn tools() -> Vec<Tool> {
             "read_dreams",
             "Przeczytaj sny",
             Does::Read,
-            "Whole dreams with their notes, emotions, symbols and the dreams the user connected them with. Ask again for those in `left_out`. The kinds of notes: `edited` (a tidied version), `association`, `interpretation`, `reflection`, and `title`, a proposed one. The origin of an interpretation: `own`, `archive`, `reading`, `agent`.",
+            "Whole dreams with their notes, emotions, symbols, the dreams the user connected them with, and as `entries` the insights, rituals and synchronicities about them. Ask again for those in `left_out`. The kinds of notes: `edited` (a tidied version), `association`, `interpretation`, `reflection`, and `title`, a proposed one. The origin of an interpretation: `own`, `archive`, `reading`, `agent`.",
             json!({ "ids": { "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1, "maxItems": MAX_READ, "description": "From search_dreams" } }),
             json!(["ids"]),
         ),
         tool(
             "read_waking_days",
-            "Samopoczucie i refleksje",
+            "Samopoczucie, refleksje, odkrycia i rytuały",
             Does::Read,
-            "How the user felt when awake, day by day, and their notes that are not about a dream or a symbol. A `summary` is of the month that starts on its day.",
+            "How the user felt when awake, day by day, and their notes that are not about a dream or a symbol. A `summary` is of the month that starts on its day. Also the `entries` they keep apart from dreams, with their notes, emotions, connections and ids of photos: an `insight` (Wewnętrzne odkrycia) is what they understood about themselves, maybe years ago; a `ritual` is proposed, planned or done; a `synchronicity` has the day of a dream or a foreboding, and of what happened later. Entries without a day always come, and the others by their days, so leave out both fields to get all.",
             json!({ "from": day("The first day, YYYY-MM-DD"), "to": day("The last day, YYYY-MM-DD") }),
             json!([]),
+        ),
+        tool(
+            "look_at_photo",
+            "Obejrzyj zdjęcie",
+            Does::Read,
+            "One photo of a ritual, from the `photos` of an entry in read_waking_days or read_dreams. Look only when the user asks about it or what you do for them needs it. Describe what is there, and don't guess who a person is or what they feel.",
+            json!({ "id": { "type": "string", "format": "uuid", "description": "From `photos`" } }),
+            json!(["id"]),
         ),
         tool(
             "propose_additions",

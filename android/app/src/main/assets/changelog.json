@@ -88,5 +88,15 @@
       "Interpretacja agenta jest osobno od Twoich słów i osobno o niej decydujesz",
       "Przy śnie widać odkrycia, które z nim wiążesz"
     ]
+  },
+  {
+    "id": 9,
+    "date": "2027-01-02",
+    "title": "Czat czyta cały dziennik",
+    "items": [
+      "Połączony czat może przeczytać także wewnętrzne odkrycia, rytuały i synchroniczności, a zdjęcia rytuałów obejrzeć, gdy go o to poprosisz. Nadal niczego nie zmienia ani nie usuwa",
+      "Jeśli czat ma starą listę możliwości, powinien sam powiedzieć, jak ją odświeżyć",
+      "Dostęp odbierzesz w każdej chwili: Ja → Ustawienia → ChatGPT i Claude → Rozłącz"
+    ]
   }
 ]

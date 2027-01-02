@@ -52,8 +52,8 @@ potrzebuje tego samego: wyższego `format`, warunku w `routes/sync.rs` i wyzerow
 ### Zdjęcia
 
 Rekord `photo` idzie jak każdy inny, a sam plik osobno: `PUT` i `GET /v1/photos/{id}`, tylko dla sesji aplikacji. Leży w
-bazie (`photos`), więc jest w tych samych kopiach zapasowych. Usunięcie rekordu usuwa plik. Czat zdjęć, rytuałów,
-synchroniczności i odkryć nie widzi; odkrycie może tylko zaproponować.
+bazie (`photos`), więc jest w tych samych kopiach zapasowych. Usunięcie rekordu usuwa plik. Czat czyta rytuały,
+synchroniczności i odkrycia, a zdjęcia ogląda przez MCP (`look_at_photo`). Zaproponować może z tego tylko odkrycie.
 
 ### Jeden telefon, jedno konto
 

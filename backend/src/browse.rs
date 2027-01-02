@@ -7,8 +7,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::records::{
-    Body, CheckIn, Dream, Element, ElementKind, EntryKind, Feeling, Intensity, Mood, Note, NoteKind, Origin, Phase,
-    Record,
+    Body, CheckIn, Dream, Element, ElementKind, EntryKind, Feeling, Insight, Intensity, Link, Mood, Note, NoteKind,
+    Origin, Phase, Record, Ritual, Synchronicity,
 };
 
 /// The most dreams to read at once.
@@ -28,7 +28,13 @@ pub struct Journal {
     elements: HashMap<Uuid, Element>,
     /// Which element is in which dream, and whether it is only proposed.
     occurrences: Vec<(Uuid, Uuid, bool)>,
-    links: Vec<(Uuid, Uuid)>,
+    links: Vec<Link>,
+    /// By their last day, the newest first, and those without a day at the end.
+    entries: Vec<(Uuid, Entry)>,
+    /// What an entry is connected with.
+    ties: Vec<(Uuid, Uuid)>,
+    /// Each with what it is a picture of.
+    photos: Vec<(Uuid, Uuid)>,
 }
 
 impl Journal {
@@ -46,9 +52,12 @@ impl Journal {
                 Ok(Body::Occurrence(o)) => journal.occurrences.push((o.dream_id, o.element_id, o.proposed)),
                 // Only those the user has accepted.
                 Ok(Body::Link(link)) if link.proposed => {}
-                Ok(Body::Link(link)) => journal.links.push((link.dream_id, link.other_id)),
-                // The chat isn't shown these.
-                Ok(Body::Ritual(_) | Body::Synchronicity(_) | Body::Tie(_) | Body::Photo(_) | Body::Insight(_)) => {}
+                Ok(Body::Link(link)) => journal.links.push(link),
+                Ok(Body::Insight(insight)) => journal.entries.push((id, Entry::Insight(insight))),
+                Ok(Body::Tie(tie)) => journal.ties.push((tie.about_id, tie.other_id)),
+                Ok(Body::Ritual(ritual)) => journal.entries.push((id, Entry::Ritual(ritual))),
+                Ok(Body::Synchronicity(s)) => journal.entries.push((id, Entry::Synchronicity(s))),
+                Ok(Body::Photo(photo)) => journal.photos.push((id, photo.about_id)),
                 // Records are checked when they come, so there are none.
                 Err(_) => {}
             }
@@ -56,6 +65,7 @@ impl Journal {
         journal.dreams.sort_by_key(|(id, dream)| std::cmp::Reverse((dream.day, *id)));
         journal.check_ins.sort_by_key(|(_, check_in)| check_in.day);
         journal.feelings.sort_by_key(|f| f.position);
+        journal.entries.sort_by_key(|(id, entry)| std::cmp::Reverse((entry.days().into_iter().max(), *id)));
         journal
     }
 
@@ -73,6 +83,40 @@ impl Journal {
             .iter()
             .filter(move |(of, _, _)| *of == dream)
             .filter_map(|(_, element, proposed)| self.elements.get(element).map(|e| (e, *proposed)))
+    }
+
+    /// What the user wrote apart from dreams, with all that belongs to it.
+    fn entries(&self) -> impl Iterator<Item = EntryRead<'_>> {
+        self.entries.iter().map(|(id, entry)| EntryRead {
+            id: *id,
+            entry,
+            notes: self.notes.iter().filter(|n| n.about_id == Some(*id)).map(NoteRead::new).collect(),
+            feelings: self.feelings.iter().filter(|f| f.about_id == Some(*id)).map(FeelingRead::new).collect(),
+            connected: self
+                .ties
+                .iter()
+                .filter_map(|(about, other)| match id {
+                    _ if about == id => self.connected(*other),
+                    _ if other == id => self.connected(*about),
+                    _ => None,
+                })
+                .collect(),
+            photos: self.photos.iter().filter(|(_, about)| about == id).map(|(photo, _)| *photo).collect(),
+        })
+    }
+
+    fn connected(&self, id: Uuid) -> Option<Connected<'_>> {
+        if let Some((_, dream)) = self.dreams.iter().find(|(of, _)| *of == id) {
+            return Some(Connected { id, kind: "dream", name: dream.title.as_deref() });
+        }
+        if let Some(element) = self.elements.get(&id) {
+            return Some(Connected { id, kind: "element", name: Some(&element.name) });
+        }
+        self.entries.iter().find(|(of, _)| *of == id).map(|(_, entry)| match entry {
+            Entry::Insight(_) => Connected { id, kind: "insight", name: None },
+            Entry::Ritual(ritual) => Connected { id, kind: "ritual", name: Some(&ritual.name) },
+            Entry::Synchronicity(s) => Connected { id, kind: "synchronicity", name: s.title.as_deref() },
+        })
     }
 
     /// Without what only waits for the user's decision, as in the app.
@@ -118,6 +162,9 @@ impl Journal {
             last_day,
             elements,
             feelings,
+            insights: self.entries.iter().filter(|(_, e)| matches!(e, Entry::Insight(i) if !i.proposed)).count(),
+            rituals: self.entries.iter().filter(|(_, e)| matches!(e, Entry::Ritual(_))).count(),
+            synchronicities: self.entries.iter().filter(|(_, e)| matches!(e, Entry::Synchronicity(_))).count(),
         }
     }
 
@@ -176,17 +223,24 @@ impl Journal {
                 continue;
             };
             let notes: Vec<_> = self.notes_of(id).map(NoteRead::new).collect();
-            let length = dream.original.len() + notes.iter().map(|n| n.text.len()).sum::<usize>();
+            let tied = |entry: Uuid| self.ties.contains(&(entry, id));
+            let entries: Vec<_> = self.entries().filter(|e| tied(e.id)).collect();
+            let length = dream.original.len()
+                + notes.iter().map(|n| n.text.len()).sum::<usize>()
+                + entries.iter().map(EntryRead::len).sum::<usize>();
             // The first one always comes, however long.
             if size > 0 && size + length > MAX_ANSWER {
                 whole.left_out.push(id);
                 continue;
             }
             size += length.max(1);
-            let connected = self.links.iter().filter_map(|(a, b)| match id {
-                _ if *a == id => Some(*b),
-                _ if *b == id => Some(*a),
-                _ => None,
+            let connected = self.links.iter().filter_map(|link| {
+                let other = match id {
+                    _ if link.dream_id == id => link.other_id,
+                    _ if link.other_id == id => link.dream_id,
+                    _ => return None,
+                };
+                Some(LinkRead { id: other, why: link.why.as_deref() })
             });
             whole.dreams.push(DreamRead {
                 id,
@@ -198,6 +252,7 @@ impl Journal {
                     .map(|(element, proposed)| ElementRead { kind: element.kind, name: &element.name, proposed })
                     .collect(),
                 connected_dreams: connected.collect(),
+                entries,
             });
         }
         whole
@@ -227,6 +282,13 @@ impl Journal {
                 .iter()
                 .filter(|n| n.dream_id.is_none() && n.element_id.is_none() && n.about_id.is_none() && within(n.day))
                 .map(NoteRead::new)
+                .collect(),
+            entries: self
+                .entries()
+                .filter(|e| {
+                    let mut days = e.entry.days().into_iter().flatten().peekable();
+                    days.peek().is_none() || days.any(within)
+                })
                 .collect(),
         }
     }
@@ -276,6 +338,9 @@ pub struct Overview<'a> {
     last_day: Option<NaiveDate>,
     elements: Vec<ElementSeen<'a>>,
     feelings: Vec<FeelingSeen<'a>>,
+    insights: usize,
+    rituals: usize,
+    synchronicities: usize,
 }
 
 #[derive(Serialize)]
@@ -328,7 +393,60 @@ struct DreamRead<'a> {
     notes: Vec<NoteRead<'a>>,
     feelings: Vec<FeelingRead<'a>>,
     elements: Vec<ElementRead<'a>>,
-    connected_dreams: Vec<Uuid>,
+    connected_dreams: Vec<LinkRead<'a>>,
+    entries: Vec<EntryRead<'a>>,
+}
+
+/// What the user keeps apart from dreams.
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum Entry {
+    Insight(Insight),
+    Ritual(Ritual),
+    Synchronicity(Synchronicity),
+}
+
+impl Entry {
+    fn days(&self) -> [Option<NaiveDate>; 2] {
+        match self {
+            Self::Insight(i) => [i.day, None],
+            Self::Ritual(r) => [r.prepared, r.performed],
+            Self::Synchronicity(s) => [s.foreseen, s.happened],
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct EntryRead<'a> {
+    id: Uuid,
+    #[serde(flatten)]
+    entry: &'a Entry,
+    notes: Vec<NoteRead<'a>>,
+    feelings: Vec<FeelingRead<'a>>,
+    connected: Vec<Connected<'a>>,
+    /// What is in them comes one by one (`routes/photos.rs`).
+    photos: Vec<Uuid>,
+}
+
+impl EntryRead<'_> {
+    fn len(&self) -> usize {
+        serde_json::to_string(self).map_or(0, |text| text.len())
+    }
+}
+
+#[derive(Serialize)]
+struct Connected<'a> {
+    id: Uuid,
+    #[serde(rename = "type")]
+    kind: &'static str,
+    name: Option<&'a str>,
+}
+
+/// A connection with another dream.
+#[derive(Serialize)]
+struct LinkRead<'a> {
+    id: Uuid,
+    why: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -371,6 +489,7 @@ struct ElementRead<'a> {
 pub struct Awake<'a> {
     check_ins: Vec<CheckInRead<'a>>,
     notes: Vec<NoteRead<'a>>,
+    entries: Vec<EntryRead<'a>>,
 }
 
 #[derive(Serialize)]

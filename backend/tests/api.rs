@@ -10,6 +10,7 @@ use axum::{
     http::{Method, Request, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
 use dreams_api::{
     AppState, app, auth::AllowedEmails, google::GoogleAuth, oauth::Clients, pmo::Pmo, ratelimit::RateLimiter,
     sealed::Sealer,
@@ -1374,9 +1375,29 @@ async fn a_chat_proposes_insights_with_old_dates_and_dreams(db: PgPool) {
     for older in ["/v1/sync?since=1&format=2", "/v1/sync?since=1"] {
         assert_eq!(app.get(older, &ola).await["records"], json!([]), "{older}");
     }
-    // The chat can't read them.
-    let days = app.tool(&chat, "read_waking_days", json!({})).await.unwrap();
-    assert!(!days.to_string().contains("dawny"), "{days}");
+
+    // The chat reads them by day and with their dreams. Those without a day always come.
+    let days = app.tool(&chat, "read_waking_days", json!({ "to": "1998-12-31" })).await.unwrap();
+    let old = &days["entries"][0];
+    assert_eq!(
+        (&old["text"], &old["context"], &old["day"], &old["day_certain"], &old["proposed"], &old["connected"]),
+        (
+            &insight["text"],
+            &insight["context"],
+            &insight["day"],
+            &json!(false),
+            &json!(true),
+            &json!([{ "id": DREAM, "type": "dream", "name": "Las" }])
+        )
+    );
+    assert_eq!((&old["notes"][0]["origin"], &old["notes"][0]["proposed"]), (&json!("agent"), &json!(true)));
+    assert_eq!(days["entries"][1]["text"], "Lubię początki.");
+    let days = app.tool(&chat, "read_waking_days", json!({ "from": "2026-01-01" })).await.unwrap();
+    assert_eq!((days["entries"].as_array().unwrap().len(), &days["notes"]), (1, &json!([])));
+    let read = app.tool(&chat, "read_dreams", json!({ "ids": [DREAM] })).await.unwrap();
+    assert_eq!(read["dreams"][0]["entries"], json!([old]));
+    let overview = app.tool(&chat, "journal_overview", json!({})).await.unwrap();
+    assert_eq!(overview["insights"], 0, "a proposal doesn't count yet");
 
     for bad in [
         json!({ "type": "insight", "text": " " }),
@@ -1468,6 +1489,40 @@ async fn rituals_keep_their_photos(db: PgPool) {
         assert_eq!(send(Method::GET, token, photo, b"").await.0, wanted);
         assert_eq!(send(Method::PUT, token, photo, &jpeg).await.0, wanted);
     }
+
+    // The chat reads them through its own tools, and sees only its user's photos.
+    let days = app.tool(&chat, "read_waking_days", json!({ "to": "2026-12-20" })).await.unwrap();
+    assert_eq!((days["entries"].as_array().unwrap().len(), &days["entries"][0]["type"]), (1, &json!("synchronicity")));
+    let connected = json!([{ "id": DREAM, "type": "ritual", "name": "Świeca" }]);
+    assert_eq!(days["entries"][0]["connected"], connected);
+    let days = app.tool(&chat, "read_waking_days", json!({})).await.unwrap();
+    let ritual = days["entries"].as_array().unwrap().iter().find(|e| e["type"] == "ritual").unwrap();
+    assert_eq!((&ritual["intention"], &ritual["notes"][0]["text"]), (&json!("Spokój"), &json!("Lżej")));
+    assert_eq!(ritual["photos"], json!([photo]));
+    let overview = app.tool(&chat, "journal_overview", json!({})).await.unwrap();
+    assert_eq!((&overview["rituals"], &overview["synchronicities"]), (&json!(1), &json!(1)));
+    let look = json!({ "name": "look_at_photo", "arguments": { "id": photo } });
+    let (_, seen) = app.mcp(&chat, "tools/call", look.clone()).await;
+    let image = &seen["result"]["content"][1];
+    assert_eq!((&image["type"], &image["mimeType"]), (&json!("image"), &json!("image/jpeg")));
+    assert_eq!(STANDARD.decode(image["data"].as_str().unwrap()).unwrap(), jpeg);
+    let (others, _) = app.connect("jan@example.com").await;
+    assert_eq!(app.mcp(&others, "tools/call", look.clone()).await.1["result"]["isError"], true);
+
+    // A heavy one is made smaller.
+    let mut noise = 1u32;
+    let heavy = image::RgbImage::from_fn(1600, 1200, |_, _| {
+        noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        image::Rgb([(noise >> 8) as u8, (noise >> 16) as u8, (noise >> 24) as u8])
+    });
+    let mut file = std::io::Cursor::new(Vec::new());
+    heavy.write_to(&mut file, image::ImageFormat::Jpeg).unwrap();
+    sqlx::query("UPDATE photos SET data = $1").bind(file.get_ref()).execute(&app.db).await.unwrap();
+    assert!(file.get_ref().len() > 500_000);
+    let (_, seen) = app.mcp(&chat, "tools/call", look).await;
+    let small = STANDARD.decode(seen["result"]["content"][1]["data"].as_str().unwrap()).unwrap();
+    let small = image::load_from_memory(&small).unwrap();
+    assert_eq!((small.width(), small.height()), (1000, 750));
 
     let mut gone = record(photo, 5, "photo", json!({ "about_id": DREAM }));
     gone["deleted_at"] = json!("2026-12-30T08:00:00Z");
