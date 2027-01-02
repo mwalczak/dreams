@@ -12,7 +12,12 @@ swoim kontem, czyta dziennik i dodaje propozycje. To jedyna droga dla AI: kluczy
 
 Te same kroki i adres pokazuje aplikacja w *Ja → Ustawienia → ChatGPT i Claude* (`ui/Account.kt`). Tam też widać połączone czaty. *Rozłącz* odbiera dostęp od razu.
 
-Czaty pamiętają listę narzędzi z dnia połączenia. Po każdej zmianie narzędzi trzeba ją odświeżyć: w ChatGPT na
+Czaty pamiętają listę narzędzi z dnia połączenia i nikt nie mówi użytkowniczce, że jest stara. Odpowiedzi narzędzi są za to zawsze
+świeże, więc `journal_overview` i `search_dreams` podają w `tools_now`, co serwer umie dziś (wprost z listy narzędzi, nic nie trzeba
+dopisywać). Czat ze starą listą może wysłać nowy rodzaj dodatku mimo to, a gdy się nie uda, sam mówi, jak odświeżyć. Nowego
+*narzędzia* bez odświeżenia nie użyje, dlatego lepiej rozszerzać istniejące.
+
+Odświeżenie: w ChatGPT na
 <https://chatgpt.com/plugins> otworzyć Atlas i wybrać *Refresh* ([opis OpenAI](https://developers.openai.com/apps-sdk/deploy/connect-chatgpt)),
 w Claude wejść przez przeglądarkę albo połączyć go ponownie. Potem zacząć nową rozmowę. Aplikacja pokazuje to w *Gdy czat nie widzi nowości*.
 

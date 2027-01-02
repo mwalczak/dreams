@@ -1321,6 +1321,27 @@ async fn a_chat_proposes_titles_thoughts_connections_and_summaries(db: PgPool) {
     }
 }
 
+/// A chat may have an old list of tools, so the answers it starts with say what there is now.
+#[sqlx::test]
+async fn a_chat_with_an_old_list_learns_what_is_new(db: PgPool) {
+    let app = TestApp::new(db);
+    app.sign_in("ola@example.com").await;
+    let (chat, _) = app.connect("ola@example.com").await;
+    let (_, list) = app.mcp(&chat, "tools/list", json!({})).await;
+    let list = list["result"]["tools"].as_array().unwrap();
+    let propose = list.iter().find(|t| t["name"] == "propose_additions").unwrap();
+
+    let now = app.tool(&chat, "journal_overview", json!({})).await.unwrap()["tools_now"].take();
+    assert_eq!(now["tools"], list.iter().map(|t| t["name"].clone()).collect::<Value>());
+    let kinds = "edited title association reflection interpretation link summary insight feeling element";
+    assert_eq!(now["kinds_of_additions"], kinds.split(' ').collect::<Value>());
+    assert_eq!(now["additions"], propose["inputSchema"]["properties"]["proposals"]["items"]["oneOf"]);
+
+    let found = app.tool(&chat, "search_dreams", json!({})).await.unwrap();
+    assert_eq!(found["tools_now"]["kinds_of_additions"], now["kinds_of_additions"]);
+    assert!(found["tools_now"]["about"].as_str().unwrap().contains("https://chatgpt.com/plugins"));
+}
+
 #[sqlx::test]
 async fn a_chat_proposes_insights_with_old_dates_and_dreams(db: PgPool) {
     let app = TestApp::new(db);

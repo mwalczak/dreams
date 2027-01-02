@@ -133,7 +133,7 @@ impl Server {
     /// The answer of a tool, or `None` when there is no such tool.
     async fn call(&self, name: &str, user: Principal, given: Value) -> Option<ApiResult<String>> {
         Some(match name {
-            "journal_overview" => self.journal(&user).await.and_then(|j| told(&j.overview())),
+            "journal_overview" => self.overview(&user).await,
             "search_dreams" => self.search(&user, given).await,
             "read_dreams" => self.read(&user, given).await,
             "read_waking_days" => self.days(&user, given).await,
@@ -153,9 +153,16 @@ impl Server {
         Ok(Journal::new(agent::records(&mut *self.0.db.acquire().await?, user.id).await?))
     }
 
+    async fn overview(&self, user: &Principal) -> ApiResult<String> {
+        let tools = tools();
+        let mut now = tools_now(&tools);
+        now["additions"] = additions(&tools).clone();
+        told(&WithTools { answer: self.journal(user).await?.overview(), tools_now: now })
+    }
+
     async fn search(&self, user: &Principal, given: Value) -> ApiResult<String> {
         let search: Search = read(given)?;
-        told(&self.journal(user).await?.search(&search))
+        told(&WithTools { answer: self.journal(user).await?.search(&search), tools_now: tools_now(&tools()) })
     }
 
     async fn read(&self, user: &Principal, given: Value) -> ApiResult<String> {
@@ -208,6 +215,37 @@ impl Server {
         let ReportKey { key } = read(given)?;
         told(&report_files::address(&self.0, user, &key).await?)
     }
+}
+
+/// Chats keep the list of tools from the day they were connected, and nobody tells the user that it is old. Answers are
+/// always fresh, so the ones a conversation starts with say what there is now.
+#[derive(Serialize)]
+struct WithTools<T> {
+    #[serde(flatten)]
+    answer: T,
+    tools_now: Value,
+}
+
+const IF_OLD: &str = "What this server can do today. Your own list of tools may be older, from the day the user connected this chat. If it has all of this, don't mention it. If a kind of addition is missing from your propose_additions, you can still send it there: its fields are in `additions` in journal_overview. If that fails, or the user needs a tool that you don't have, tell them that their chat has an old list and how to refresh it: in ChatGPT, open https://chatgpt.com/plugins, choose Atlas and Refresh; in Claude, disconnect Atlas in https://claude.ai/customize/connectors and connect it again. Then start a new conversation.";
+
+/// The kinds of `propose_additions` with their fields, as the list of tools has them.
+fn additions(tools: &[Tool]) -> &Value {
+    let tool = tools.iter().find(|t| t.name == "propose_additions").expect("the tool");
+    &tool.input_schema["properties"]["proposals"]["items"]["oneOf"]
+}
+
+fn tools_now(tools: &[Tool]) -> Value {
+    let kinds: Vec<&Value> = additions(tools)
+        .as_array()
+        .expect("a list")
+        .iter()
+        .flat_map(|kind| match &kind["properties"]["type"] {
+            one if one["const"].is_string() => vec![&one["const"]],
+            many => many["enum"].as_array().expect("the kinds").iter().collect(),
+        })
+        .collect();
+    let names: Vec<&str> = tools.iter().map(|t| &*t.name).collect();
+    json!({ "about": IF_OLD, "tools": names, "kinds_of_additions": kinds })
 }
 
 /// What a tool does, for the chat to decide whether to ask the user first.
