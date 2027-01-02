@@ -12,6 +12,10 @@ swoim kontem, czyta dziennik i dodaje propozycje. To jedyna droga dla AI: kluczy
 
 Te same kroki i adres pokazuje aplikacja w *Ja → Ustawienia → ChatGPT i Claude* (`ui/Account.kt`). Tam też widać połączone czaty. *Rozłącz* odbiera dostęp od razu.
 
+Czaty pamiętają listę narzędzi z dnia połączenia. Po każdej zmianie narzędzi trzeba ją odświeżyć: w ChatGPT na
+<https://chatgpt.com/plugins> otworzyć Atlas i wybrać *Refresh* ([opis OpenAI](https://developers.openai.com/apps-sdk/deploy/connect-chatgpt)),
+w Claude wejść przez przeglądarkę albo połączyć go ponownie. Potem zacząć nową rozmowę. Aplikacja pokazuje to w *Gdy czat nie widzi nowości*.
+
 W Claude Code: `claude mcp add --transport http atlas https://dreams-api.walczaki.com/mcp`, potem `/mcp`.
 
 ## Co czat może

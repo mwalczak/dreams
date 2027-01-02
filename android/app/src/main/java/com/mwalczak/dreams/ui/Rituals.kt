@@ -249,7 +249,7 @@ private fun Part(title: String, content: @Composable ColumnScope.() -> Unit) = C
 private fun LongField(label: String, text: String, onChange: (String) -> Unit) =
     OutlinedTextField(text, onChange, Modifier.fillMaxWidth().heightIn(min = 110.dp), label = { Text(label) }, keyboardOptions = SENTENCES)
 
-private fun dreamsOf(journal: Journal) = journal.chronicle.filter { it.kind == EntryKind.Dream }.map { Tieable(it.id, it.name, it.day.long()) }
+private fun dreamsOf(journal: Journal) = journal.chronicle.filter { it.kind == EntryKind.Dream }.map { Tieable(it.id, journal.nameOf(it), it.day.long()) }
 
 private val RitualSaver = Saver<RitualDraft, String>({ Json.encodeToString(it) }, { Json.decodeFromString(it) })
 private val SynchronicitySaver = Saver<SynchronicityDraft, String>({ Json.encodeToString(it) }, { Json.decodeFromString(it) })

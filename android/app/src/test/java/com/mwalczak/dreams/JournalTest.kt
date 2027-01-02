@@ -4,8 +4,12 @@ import com.mwalczak.dreams.data.Dream
 import com.mwalczak.dreams.data.DreamFilter
 import com.mwalczak.dreams.data.ElementKind
 import com.mwalczak.dreams.data.EntryKind
+import com.mwalczak.dreams.data.Journal
 import com.mwalczak.dreams.data.MonthNumbers
+import com.mwalczak.dreams.data.Note
+import com.mwalczak.dreams.data.NoteKind
 import com.mwalczak.dreams.data.Period
+import com.mwalczak.dreams.data.Proposals
 import com.mwalczak.dreams.data.Stamp
 import com.mwalczak.dreams.data.newId
 import com.mwalczak.dreams.data.sampleJournal
@@ -13,6 +17,7 @@ import com.mwalczak.dreams.data.weeksOf
 import com.mwalczak.dreams.ui.DarkColors
 import com.mwalczak.dreams.ui.LightColors
 import com.mwalczak.dreams.ui.dreams
+import com.mwalczak.dreams.ui.nameOf
 import com.mwalczak.dreams.ui.readable
 import androidx.compose.ui.graphics.luminance
 import java.time.Instant
@@ -34,6 +39,20 @@ class JournalTest {
         // Only in an association.
         assertEquals(listOf("Biblioteka pod jeziorem"), titles(DreamFilter("zeszytem")))
         assertEquals(emptyList<String>(), titles(DreamFilter("nosorożec")))
+    }
+
+    @Test
+    fun `the last edited version is read first, and the original stays`() {
+        val dream = Dream("d", EntryKind.Dream, null, today, title = null, original = "ide przez las", stamp = Stamp(Instant.EPOCH))
+        fun edited(text: String, second: Long) = Note(newId(), NoteKind.Edited, "d", day = today, text = text, stamp = Stamp(Instant.ofEpochSecond(second)))
+        val plain = Journal(dreams = listOf(dream))
+        assertEquals("ide przez las", plain.textOf(dream))
+        val corrected = plain.copy(notes = listOf(edited("Szłam przez las.", 2), edited("Idę przez las.", 1)))
+        assertEquals("Szłam przez las.", corrected.textOf(dream))
+        assertEquals("Szłam przez las.", corrected.nameOf(dream))
+        assertEquals("ide przez las", corrected.dream("d")!!.original)
+        // One that only waits for a decision is not shown as the dream.
+        assertEquals("ide przez las", plain.copy(proposals = Proposals(notes = listOf(edited("Inaczej.", 3).copy(proposed = true)))).textOf(dream))
     }
 
     @Test

@@ -300,7 +300,7 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
 
     /**
      * Ends a conflict with the version of this phone or the server's. The server keeps the original text it has, so if this
-     * phone has another one, it stays beside it as an edited version, whatever the choice.
+     * phone has another one, it stays beside it as an edited version, whatever the choice. It is as old as the dream, so a later correction goes first.
      */
     suspend fun settle(dreamId: String, mine: Boolean) = writing.withLock {
         val saved = dao.journal()
@@ -312,7 +312,7 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
         else if (original == other.original) other
         else other.copy(kind = own.kind, recall = own.recall, original = original, stamp = other.stamp.changed(now))
         val beside = own.original.takeIf { it.isNotEmpty() && it != original }
-            ?.let { Note(newId(), NoteKind.Edited, dreamId, day = LocalDate.now(clock), text = it, stamp = Stamp(now)) }
+            ?.let { Note(newId(), NoteKind.Edited, dreamId, day = LocalDate.now(clock), text = it, stamp = Stamp(now).copy(createdAt = own.stamp.createdAt)) }
         dao.settle(dreamId, Everything(dreams = listOf(dream), notes = listOfNotNull(beside)))
     }
 

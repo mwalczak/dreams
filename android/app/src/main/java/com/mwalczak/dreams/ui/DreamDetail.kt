@@ -67,8 +67,7 @@ fun DreamScreen(
                 if (dream.kind == EntryKind.NotRemembered) {
                     Text("Tej nocy sen się nie zachował.", style = DreamText)
                 } else {
-                    Section("Oryginalny zapis") { Text(dream.original, style = DreamText) }
-                    Notes("Wersja poprawiona", journal.notesOf(id, NoteKind.Edited), "Możesz dodać uporządkowaną wersję. Oryginał zostanie bez zmian.", "Dodaj poprawioną wersję") { writing = NoteKind.Edited }
+                    DreamTexts(dream, journal.notesOf(id, NoteKind.Edited)) { writing = NoteKind.Edited }
                     Feelings("Emocje podczas snu", journal.feelingsOf(id, Phase.During), onEmotion)
                 }
                 Feelings("Emocje po przebudzeniu", journal.feelingsOf(id, Phase.After), onEmotion)
@@ -119,7 +118,7 @@ fun DreamScreen(
             }
         }
     }
-    writing?.let { kind -> NoteSheet(kind, dream, { writing = null }) { text, origin -> scope.launch { store.addNote(kind, text, dreamId = id, origin = origin) } } }
+    writing?.let { kind -> NoteSheet(kind, if (kind == NoteKind.Edited) journal.textOf(dream) else "", { writing = null }) { text, origin -> scope.launch { store.addNote(kind, text, dreamId = id, origin = origin) } } }
     if (linking) LinkSheet(dream, journal, today, { linking = false }) { other -> scope.launch { store.link(id, other) } }
     if (deleting) AlertDialog(
         { deleting = false },
@@ -141,6 +140,31 @@ private fun Heading(dream: Dream) = Column(verticalArrangement = Arrangement.spa
     if (written != dream.day) Quiet("Zapisano ${written.long()}")
 }
 
+/** The last edited version goes first, and the original, which never changes, is a touch away. Without one, the original is all there is. */
+@Composable
+private fun DreamTexts(dream: Dream, edited: List<Note>, onAdd: () -> Unit) {
+    val last = edited.lastOrNull()
+    if (last == null) {
+        Section("Oryginalny zapis") { Text(dream.original, style = DreamText) }
+        Section("Wersja poprawiona", onAdd = onAdd, addLabel = ADD_EDITED) { Quiet("Możesz dodać uporządkowaną wersję. Oryginał zostanie bez zmian.") }
+        return
+    }
+    var original by rememberSaveable { mutableStateOf(false) }
+    var earlier by rememberSaveable { mutableStateOf(false) }
+    Section("Wersja poprawiona", onAdd = onAdd, addLabel = ADD_EDITED) {
+        Text(last.text, style = DreamText)
+        Quiet(last.day.long())
+        TextLink(if (original) "Ukryj oryginał" else "Pokaż oryginał") { original = !original }
+        if (original) Section("Oryginalny zapis") { Text(dream.original, style = DreamText) }
+        if (edited.size > 1) {
+            TextLink(if (earlier) "Ukryj wcześniejsze poprawki" else "Pokaż wcześniejsze poprawki (${edited.size - 1})") { earlier = !earlier }
+            if (earlier) Column(verticalArrangement = Arrangement.spacedBy(GROUPS)) { edited.dropLast(1).reversed().forEach { NoteText(it) } }
+        }
+    }
+}
+
+private const val ADD_EDITED = "Dodaj poprawioną wersję"
+
 @Composable
 private fun Feelings(title: String, feelings: List<Feeling>, onEmotion: (String) -> Unit) = Section(title) {
     if (feelings.isEmpty()) Quiet("Nieokreślone") else Wrapped { feelings.forEach { Tag(it.worded) { onEmotion(it.name) } } }
@@ -160,7 +184,7 @@ fun NoteText(note: Note) = Column(verticalArrangement = Arrangement.spacedBy(2.d
 }
 
 @Composable
-private fun NoteSheet(kind: NoteKind, dream: Dream, onClose: () -> Unit, onSave: (String, Origin?) -> Unit) {
+private fun NoteSheet(kind: NoteKind, start: String, onClose: () -> Unit, onSave: (String, Origin?) -> Unit) {
     var origin by rememberSaveable { mutableStateOf(Origin.Own) }
     val (title, hint) = when (kind) {
         NoteKind.Edited -> "Wersja poprawiona" to "Oryginał zostanie bez zmian"
@@ -175,7 +199,7 @@ private fun NoteSheet(kind: NoteKind, dream: Dream, onClose: () -> Unit, onSave:
             Wrapped { (Origin.entries - Origin.Agent).forEach { Choice(it.label, origin == it) { origin = it } } }
         }
     }
-    WritingSheet(title, hint, onClose, if (kind == NoteKind.Edited) dream.original else "", extra = source) { onSave(it, origin.takeIf { kind == NoteKind.Interpretation }) }
+    WritingSheet(title, hint, onClose, start, extra = source) { onSave(it, origin.takeIf { kind == NoteKind.Interpretation }) }
 }
 
 @Composable

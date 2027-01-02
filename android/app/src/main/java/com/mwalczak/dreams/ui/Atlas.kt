@@ -151,7 +151,7 @@ fun HistoryScreen(id: String, journal: Journal, store: JournalStore, onBack: () 
             }
             history.groupBy { it.day.year }.forEach { (year, moments) ->
                 item(year) { Text("$year", Modifier.padding(horizontal = EDGE).padding(top = GROUPS).semantics { heading() }, style = MaterialTheme.typography.titleLarge) }
-                items(moments) { MomentRow(it, onOpen, onRitual, onSynchronicity) }
+                items(moments) { MomentRow(it, journal, onOpen, onRitual, onSynchronicity) }
             }
         }
     }
@@ -161,11 +161,11 @@ fun HistoryScreen(id: String, journal: Journal, store: JournalStore, onBack: () 
 }
 
 @Composable
-private fun MomentRow(moment: Moment, onOpen: (String) -> Unit, onRitual: (String) -> Unit, onSynchronicity: (String) -> Unit) {
+private fun MomentRow(moment: Moment, journal: Journal, onOpen: (String) -> Unit, onRitual: (String) -> Unit, onSynchronicity: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     class Shown(val where: String, val text: String, val open: (() -> Unit)?)
     val shown = when (moment) {
-        is Moment.InDream -> Shown("Sen", moment.dream.name) { onOpen(moment.dream.id) }
+        is Moment.InDream -> Shown("Sen", journal.nameOf(moment.dream)) { onOpen(moment.dream.id) }
         is Moment.InRitual -> Shown("Rytuał · ${moment.ritual.status.label.lowercase()}", moment.ritual.name) { onRitual(moment.ritual.id) }
         is Moment.InSynchronicity -> Shown("Synchroniczność", moment.synchronicity.name) { onSynchronicity(moment.synchronicity.id) }
         is Moment.Awake -> Shown("Na jawie", moment.note.text, null)

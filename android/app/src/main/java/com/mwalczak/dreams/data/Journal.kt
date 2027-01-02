@@ -45,6 +45,8 @@ data class Journal(
     val toDecide get() = chronicle.filter { it.id in proposals.byDream || it.id in conflicts }
 
     fun notesOf(dreamId: String, kind: NoteKind) = notesByDream[dreamId].orEmpty().filter { it.kind == kind }.sortedBy { it.stamp.createdAt }
+    /** What to read first: the last edited version that the user wrote or accepted, or else the original. */
+    fun textOf(dream: Dream) = notesOf(dream.id, NoteKind.Edited).lastOrNull()?.text ?: dream.original
     fun feelingsOf(dreamId: String, phase: Phase) = feelingsByDream[dreamId].orEmpty().filter { it.phase == phase }.sortedBy { it.position }
     fun feelingsOf(checkIn: CheckIn) = feelings.filter { it.checkInId == checkIn.id }.sortedBy { it.position }
     fun elementsOf(dreamId: String) = elementsByDream[dreamId].orEmpty().sortedWith(compareBy({ it.kind }, { it.name }))
@@ -126,12 +128,12 @@ data class Journal(
                 (from == null || dream.day >= from) &&
                 filter.elements.all { id -> elementsByDream[dream.id].orEmpty().any { it.id == id } } &&
                 filter.emotions.all { name -> feelingsByDream[dream.id].orEmpty().any { it.name == name } } &&
-                (words.isEmpty() || plain(textOf(dream)).let { text -> words.all { it in text } })
+                (words.isEmpty() || plain(wordsOf(dream)).let { text -> words.all { it in text } })
         }
     }
 
     /** All that can be searched for in a dream. */
-    private fun textOf(dream: Dream) = buildList {
+    private fun wordsOf(dream: Dream) = buildList {
         add(dream.title.orEmpty())
         add(dream.original)
         notesByDream[dream.id].orEmpty().forEach { add(it.text) }

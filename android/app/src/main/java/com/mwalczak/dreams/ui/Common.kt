@@ -150,9 +150,10 @@ fun DreamRow(dream: Dream, journal: Journal, today: LocalDate, onClick: () -> Un
             "fragment".takeIf { dream.recall == Recall.Fragment },
         )
         Text(marks.joinToString(" · "), color = colors.tertiary, style = MaterialTheme.typography.bodySmall)
-        Text(dream.name, color = if (forgotten) colors.onSurfaceVariant else Color.Unspecified, style = MaterialTheme.typography.titleMedium)
-        if (dream.title != null && dream.original.isNotEmpty()) {
-            Text(dream.original, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(journal.nameOf(dream), color = if (forgotten) colors.onSurfaceVariant else Color.Unspecified, style = MaterialTheme.typography.titleMedium)
+        val text = journal.textOf(dream)
+        if (dream.title != null && text.isNotEmpty()) {
+            Text(text, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         val words = because ?: (journal.feelingsOf(dream.id, Phase.During).map { it.name } + journal.elementsOf(dream.id).map { it.name }).distinct().take(4).joinToString(", ")
         if (words.isNotEmpty()) Text(words, color = colors.secondary, style = MaterialTheme.typography.bodySmall)

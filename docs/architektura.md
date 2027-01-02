@@ -55,6 +55,8 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
 ## Decyzje
 
 - **Oryginał jest nienaruszalny.** Po zapisaniu formularz pokazuje go tylko do odczytu, a baza ignoruje próbę zmiany.
+- **Najpierw poprawiona wersja.** Gdy sen ma wersję poprawioną, jej ostatni zapis jest główną treścią na ekranie snu i w podglądach
+  (`Journal.textOf`), a oryginał jest zwinięty. Propozycja, która czeka na decyzję, niczego tu nie zmienia.
 - **Cały dziennik w pamięci.** Przy setkach czy kilku tysiącach krótkich wpisów to prostsze i szybsze niż osobne zapytania.
 - **Kolory.** Śliwka na kości słoniowej, stare złoto dla dat i liczb, w nocy głęboka śliwka. Wszystkie są w `ui/Theme.kt`
   (i tło startowe w `res/values*/themes.xml`), a ekrany biorą je z motywu. Test pilnuje kontrastu 4,5:1 w obu trybach.

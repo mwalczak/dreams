@@ -67,5 +67,15 @@
       "Nieaktywne filtry mają delikatniejsze obramowania",
       "Ikona aplikacji też jest śliwkowa"
     ]
+  },
+  {
+    "id": 7,
+    "date": "2027-01-02",
+    "title": "Najpierw poprawiona wersja snu",
+    "items": [
+      "Jeśli sen ma poprawioną wersję, widzisz ją jako główną treść snu i w podglądach na listach",
+      "Oryginał zostaje bez zmian, zwinięty pod „Pokaż oryginał”. Sen bez poprawek wygląda jak dotąd",
+      "Ja → Ustawienia → ChatGPT i Claude: co zrobić, gdy czat nie widzi nowości, na przykład proponowania tytułów"
+    ]
   }
 ]

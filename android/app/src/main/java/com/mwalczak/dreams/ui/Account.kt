@@ -229,6 +229,13 @@ fun ChatsScreen(sync: Sync, onBack: () -> Unit) {
                 "Na stronie Atlasu naciśnij „Zezwól” i zaloguj się tym samym kontem Google co tutaj.",
                 "W rozmowie naciśnij „+”, wybierz „Connectors” i włącz Atlas.",
             )
+            Steps(
+                "Gdy czat nie widzi nowości",
+                "W ChatGPT otwórz chatgpt.com/plugins, wybierz Atlas i naciśnij „Refresh”.",
+                "W Claude otwórz claude.ai w przeglądarce. Jeśli to nie pomoże, odłącz Atlas i połącz go jeszcze raz.",
+                "Zacznij nową rozmowę.",
+            )
+            Quiet("Czat pamięta listę możliwości z dnia połączenia. Po aktualizacji może nie wiedzieć na przykład, że umie zaproponować tytuł snu, który już jest w dzienniku.")
             Section("Na początek") {
                 Text("Zapytaj czat: „Ile snów mam w dzienniku Atlas Wnętrza i z jakiego okresu? Na razie niczego nie dodawaj”.", style = MaterialTheme.typography.bodyLarge)
             }

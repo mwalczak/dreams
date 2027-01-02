@@ -2,6 +2,7 @@ package com.mwalczak.dreams.ui
 
 import com.mwalczak.dreams.data.Dream
 import com.mwalczak.dreams.data.EntryKind
+import com.mwalczak.dreams.data.Journal
 import com.mwalczak.dreams.data.Synchronicity
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -53,9 +54,9 @@ val Synchronicity.between: String? get() = daysBetween?.let {
 val Synchronicity.name: String get() = title ?: beginning(text)
 
 /** A dream without a title is called by its first words. */
-val Dream.name: String get() = title ?: when {
-    kind == EntryKind.NotRemembered -> "Nie pamiętam snu"
-    else -> beginning(original)
-}
+val Dream.name: String get() = called(original)
+/** By those of its edited version, when it has one. */
+fun Journal.nameOf(dream: Dream) = dream.called(textOf(dream))
+private fun Dream.called(text: String) = title ?: if (kind == EntryKind.NotRemembered) "Nie pamiętam snu" else beginning(text)
 
 private fun beginning(text: String) = if (text.length <= 48) text else text.take(48).substringBeforeLast(' ').trimEnd(',', '.', ':', ';') + "…"

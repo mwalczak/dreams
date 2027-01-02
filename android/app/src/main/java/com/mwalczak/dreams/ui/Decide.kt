@@ -78,7 +78,7 @@ fun ProposalList(proposals: Proposals, journal: Journal, onAccept: (id: String, 
         val element = proposals.elements.find { it.id == seen.elementId } ?: journal.element(seen.elementId) ?: return@forEach
         proposal(seen.id, element.kind.label, element.name)
     }
-    proposals.links.forEach { link -> journal.dream(link.otherId)?.let { proposal(link.id, "Powiązanie ze snem: ${it.name}, ${it.day.long()}", link.why.orEmpty()) } }
+    proposals.links.forEach { link -> journal.dream(link.otherId)?.let { proposal(link.id, "Powiązanie ze snem: ${journal.nameOf(it)}, ${it.day.long()}", link.why.orEmpty()) } }
 }
 
 private val ORDER = listOf(NoteKind.Title, NoteKind.Edited, NoteKind.Association, NoteKind.Interpretation, NoteKind.Reflection)
