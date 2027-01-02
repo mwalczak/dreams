@@ -55,6 +55,9 @@ pub struct Entry {
     day_certain: bool,
     #[serde(default)]
     title: Option<String>,
+    /// The chat made the title up; the user sees that.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    title_by_agent: bool,
     #[serde(default)]
     recall: Option<Recall>,
     #[serde(default)]
@@ -137,6 +140,14 @@ impl Entry {
                 (NoteKind::Meaning, _) => {
                     wrong.push(format!("notes[{i}].kind: meaning belongs to a symbol, not to a dream"));
                 }
+                (
+                    NoteKind::Title
+                    | NoteKind::Summary
+                    | NoteKind::Observation
+                    | NoteKind::Sighting
+                    | NoteKind::Alternative,
+                    _,
+                ) => wrong.push(format!("notes[{i}].kind: a new dream can't have it")),
                 (NoteKind::Interpretation, None) => wrong
                     .push(format!("notes[{i}].origin: an interpretation needs `own`, `archive`, `reading` or `agent`")),
                 (NoteKind::Edited, None) => note.origin = Some(Origin::Agent),
@@ -209,6 +220,7 @@ impl EntryNote {
             kind: self.kind,
             dream_id: Some(dream_id),
             element_id: None,
+            about_id: None,
             origin: self.origin,
             day: self.day.unwrap_or(today),
             text: self.text.clone(),
@@ -222,6 +234,7 @@ impl EntryFeeling {
         Body::Feeling(Feeling {
             dream_id: Some(dream_id),
             check_in_id: None,
+            about_id: None,
             phase: self.phase,
             name: self.name.clone(),
             intensity: self.intensity,
@@ -634,6 +647,43 @@ struct Accept {
     /// Parts the user doesn't want, by their place in the lists of the entry.
     #[serde(default)]
     without: Without,
+    #[serde(default)]
+    edited: Edited,
+}
+
+/// What the user changed before accepting, by the same places. The original isn't there: it is the user's own text.
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Edited {
+    /// An empty one takes the title away.
+    title: Option<String>,
+    notes: HashMap<usize, String>,
+    feelings: HashMap<usize, String>,
+    elements: HashMap<usize, String>,
+}
+
+impl Edited {
+    fn apply(self, entry: &mut Entry) -> Result<(), &'static str> {
+        fn put(
+            new: HashMap<usize, String>,
+            mut at: impl FnMut(usize, String) -> Option<()>,
+        ) -> Result<(), &'static str> {
+            for (i, text) in new {
+                let text = text.trim();
+                if text.is_empty() {
+                    return Err("an edited part is empty");
+                }
+                at(i, text.to_owned()).ok_or("there is no such part to edit")?;
+            }
+            Ok(())
+        }
+        if let Some(title) = self.title {
+            entry.title = Some(title.trim().to_owned()).filter(|t| !t.is_empty() && entry.kind == EntryKind::Dream);
+        }
+        put(self.notes, |i, text| entry.notes.get_mut(i).map(|n| n.text = text))?;
+        put(self.feelings, |i, name| entry.feelings.get_mut(i).map(|f| f.name = name.to_lowercase()))?;
+        put(self.elements, |i, name| entry.elements.get_mut(i).map(|e| e.name = name))
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -686,12 +736,14 @@ pub async fn decide(
     }
     let mut elements = elements(&mut tx, user.id).await?;
     let mut decided = Decided { accepted: Vec::new(), rejected: Vec::new(), decided_before: Vec::new() };
-    for Accept { id, without } in decisions.accept {
+    for Accept { id, without, edited } in decisions.accept {
         let row = rows.remove(&id).expect("each is there once");
         let dream_id = match (row.status, row.entry) {
-            (Status::Waiting, Some(entry)) => {
+            (Status::Waiting, Some(sqlx::types::Json(mut entry))) => {
+                edited.apply(&mut entry).map_err(|m| ApiError::BadRequest(m.to_owned()))?;
                 let dream_id = Uuid::now_v7();
-                for record in written(&entry, &without, dream_id, &mut last, &mut elements) {
+                let records = written(&entry, &without, dream_id, &mut last, &mut elements);
+                for record in records.map_err(ApiError::BadRequest)? {
                     store(&mut tx, user.id, &record).await?;
                 }
                 close(&mut tx, user.id, id, Status::Accepted, Some(dream_id)).await?;
@@ -757,7 +809,13 @@ async fn elements(db: &mut PgConnection, user: Uuid) -> sqlx::Result<Elements> {
 }
 
 /// The records that an entry becomes. All are new; nothing in the journal is changed.
-fn written(entry: &Entry, without: &Without, dream_id: Uuid, last: &mut i64, elements: &mut Elements) -> Vec<Record> {
+fn written(
+    entry: &Entry,
+    without: &Without,
+    dream_id: Uuid,
+    last: &mut i64,
+    elements: &mut Elements,
+) -> Result<Vec<Record>, String> {
     fn wanted<'a, T>(parts: &'a [T], without: &'a HashSet<usize>) -> impl Iterator<Item = &'a T> {
         parts.iter().enumerate().filter(|(i, _)| !without.contains(i)).map(|(_, part)| part)
     }
@@ -766,20 +824,27 @@ fn written(entry: &Entry, without: &Without, dream_id: Uuid, last: &mut i64, ele
     for note in wanted(&entry.notes, &without.notes) {
         bodies.push((Uuid::now_v7(), note.body(dream_id, now.date_naive())));
     }
-    for (position, feeling) in wanted(&entry.feelings, &without.feelings).enumerate() {
+    // Two can have the same name once the user has changed one.
+    let mut seen = HashSet::new();
+    let feelings = wanted(&entry.feelings, &without.feelings).filter(|f| seen.insert((f.phase as u8, &f.name)));
+    for (position, feeling) in feelings.enumerate() {
         bodies.push((Uuid::now_v7(), feeling.body(dream_id, position as i32)));
     }
+    let mut used = HashSet::new();
     for element in wanted(&entry.elements, &without.elements) {
         let element_id = *elements.entry(name_of(element.kind, &element.name)).or_insert_with(|| {
             let id = Uuid::now_v7();
             bodies.push((id, element.body()));
             id
         });
-        bodies.push((Uuid::now_v7(), Body::Occurrence(Occurrence { dream_id, element_id, proposed: false })));
+        if used.insert(element_id) {
+            bodies.push((Uuid::now_v7(), Body::Occurrence(Occurrence { dream_id, element_id, proposed: false })));
+        }
     }
     let next = |(id, body): (Uuid, Body)| {
         *last += 1;
         record(id, *last, now, &body)
     };
-    bodies.into_iter().map(next).collect()
+    bodies.iter().try_for_each(|(_, body)| body.check())?;
+    Ok(bodies.into_iter().map(next).collect())
 }

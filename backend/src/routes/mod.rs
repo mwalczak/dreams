@@ -3,6 +3,7 @@ mod auth;
 mod dreams;
 mod mcp;
 mod oauth;
+mod photos;
 mod report_files;
 mod reports;
 mod sync;
@@ -31,6 +32,7 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/me/connections", get(oauth::connections))
         .route("/v1/me/connections/{id}", delete(oauth::disconnect))
         .route("/v1/sync", get(sync::pull).post(sync::push).layer(DefaultBodyLimit::max(sync::MAX_SYNC)))
+        .route("/v1/photos/{id}", get(photos::get).put(photos::put).layer(DefaultBodyLimit::max(photos::MAX_PHOTO)))
         .route("/v1/dream-proposals", get(dreams::list))
         .route("/v1/dream-proposals/report", get(dreams::report))
         .route("/v1/dream-proposals/decisions", post(dreams::decide))

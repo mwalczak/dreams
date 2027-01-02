@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use axum::extract::State;
-use chrono::Utc;
+use chrono::{Days, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -14,7 +14,9 @@ use crate::{
     auth::Principal,
     error::{ApiError, ApiResult},
     extract::Json,
-    records::{Body, Element, ElementKind, Feeling, Intensity, Note, NoteKind, Occurrence, Origin, Phase, Record},
+    records::{
+        Body, Element, ElementKind, Feeling, Intensity, Link, Note, NoteKind, Occurrence, Origin, Phase, Record,
+    },
 };
 
 const MAX_PROPOSALS: usize = 200;
@@ -34,7 +36,8 @@ pub struct Proposals {
 
 #[derive(Deserialize)]
 struct Proposal {
-    dream_id: Uuid,
+    /// Needed by all but a summary.
+    dream_id: Option<Uuid>,
     #[serde(flatten)]
     what: What,
 }
@@ -46,7 +49,29 @@ enum What {
     Edited {
         text: String,
     },
+    Title {
+        text: String,
+    },
+    /// Written down from what the user said in the conversation; the same with a reflection.
+    Association {
+        text: String,
+    },
+    Reflection {
+        text: String,
+    },
     Interpretation {
+        text: String,
+        /// `archive` for an old one from the user's notes, and `agent`, also when left out, for a new one.
+        origin: Option<Origin>,
+    },
+    /// Connects the dream with another.
+    Link {
+        other_id: Uuid,
+        why: String,
+    },
+    /// Of a month, `2026-12`.
+    Summary {
+        month: String,
         text: String,
     },
     Feeling {
@@ -95,18 +120,25 @@ pub async fn propose(
     let total = body.proposals.len();
     for (i, Proposal { dream_id, what }) in body.proposals.into_iter().enumerate() {
         let wrong = |m: &str| ApiError::BadRequest(format!("proposals[{i}]: {m}"));
-        match remembered.get(&dream_id) {
-            None => return Err(wrong("there is no dream with this dream_id")),
-            Some(false) => return Err(wrong("this entry says that the dream was not remembered")),
-            Some(true) => {}
+        match dream_id.map(|id| remembered.get(&id)) {
+            None if matches!(what, What::Summary { .. }) => {}
+            Some(_) if matches!(what, What::Summary { .. }) => {
+                return Err(wrong("a summary is about a month, so it has no dream_id"));
+            }
+            None | Some(None) => return Err(wrong("there is no dream with this dream_id")),
+            Some(Some(false)) if !matches!(what, What::Reflection { .. }) => {
+                return Err(wrong("this entry says that the dream was not remembered"));
+            }
+            _ => {}
         }
         let mut fresh: Vec<Body> = Vec::new();
-        let note = |kind, text: String| {
+        let note = |kind, origin, day, text: String| {
             Body::Note(Note {
                 kind,
-                dream_id: Some(dream_id),
+                dream_id,
                 element_id: None,
-                origin: Some(Origin::Agent),
+                about_id: None,
+                origin: Some(origin),
                 day,
                 text: text.trim().to_owned(),
                 proposed: true,
@@ -116,11 +148,55 @@ pub async fn propose(
         match what {
             What::Edited { text } => {
                 filled(&text)?;
-                fresh.push(note(NoteKind::Edited, text));
+                fresh.push(note(NoteKind::Edited, Origin::Agent, day, text));
             }
-            What::Interpretation { text } => {
+            What::Title { text } => {
                 filled(&text)?;
-                fresh.push(note(NoteKind::Interpretation, text));
+                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                let has = |(id, b): &(Uuid, Body)| {
+                    Some(*id) == dream_id && matches!(b, Body::Dream(d) if d.title.as_deref() == Some(&*text))
+                };
+                if !all.iter().any(has) {
+                    fresh.push(note(NoteKind::Title, Origin::Agent, day, text));
+                }
+            }
+            What::Association { text } => {
+                filled(&text)?;
+                fresh.push(note(NoteKind::Association, Origin::Agent, day, text));
+            }
+            What::Reflection { text } => {
+                filled(&text)?;
+                fresh.push(note(NoteKind::Reflection, Origin::Agent, day, text));
+            }
+            What::Interpretation { text, origin } => {
+                filled(&text)?;
+                let origin = origin.unwrap_or(Origin::Agent);
+                if !matches!(origin, Origin::Agent | Origin::Archive) {
+                    return Err(wrong("origin: an interpretation is `agent`, a new one, or `archive`, an old one"));
+                }
+                fresh.push(note(NoteKind::Interpretation, origin, day, text));
+            }
+            What::Summary { month, text } => {
+                filled(&text)?;
+                let first = NaiveDate::parse_from_str(&format!("{month}-01"), "%Y-%m-%d")
+                    .ok()
+                    .filter(|first| *first <= day + Days::new(1))
+                    .ok_or_else(|| wrong("month: it is like `2026-12` and not in the future"))?;
+                fresh.push(note(NoteKind::Summary, Origin::Agent, first, text));
+            }
+            What::Link { other_id, why } => {
+                filled(&why)?;
+                let dream_id = dream_id.expect("checked above");
+                if other_id == dream_id || remembered.get(&other_id) != Some(&true) {
+                    return Err(wrong("other_id: it has to be another dream of the journal"));
+                }
+                let pair = [dream_id, other_id];
+                let known =
+                    |b: &Body| matches!(b, Body::Link(l) if pair.contains(&l.dream_id) && pair.contains(&l.other_id));
+                if !all.iter().any(|(_, b)| known(b)) {
+                    let why = Some(why.trim().to_owned());
+                    fresh.push(Body::Link(Link { dream_id, other_id, why, proposed: true }));
+                }
             }
             What::Feeling { phase, name, intensity } => {
                 filled(&name)?;
@@ -129,12 +205,13 @@ pub async fn propose(
                 }
                 let name = name.trim().to_lowercase();
                 let known = all.iter().any(|(_, b)| {
-                    matches!(b, Body::Feeling(f) if f.dream_id == Some(dream_id) && f.phase == phase && f.name == name)
+                    matches!(b, Body::Feeling(f) if f.dream_id == dream_id && f.phase == phase && f.name == name)
                 });
                 if !known {
                     fresh.push(Body::Feeling(Feeling {
-                        dream_id: Some(dream_id),
+                        dream_id,
                         check_in_id: None,
+                        about_id: None,
                         phase,
                         name,
                         intensity,
@@ -146,9 +223,10 @@ pub async fn propose(
             }
             What::Element { kind, name } => {
                 filled(&name)?;
+                let dream_id = dream_id.expect("checked above");
                 let name = name.trim().to_owned();
-                let same = |b: &Body| matches!(b, Body::Element(e) if e.kind == kind && e.name.to_lowercase() == name.to_lowercase());
-                let element_id = match all.iter().find(|(_, b)| same(b)) {
+                let same_element = |b: &Body| matches!(b, Body::Element(e) if e.kind == kind && e.name.to_lowercase() == name.to_lowercase());
+                let element_id = match all.iter().find(|(_, b)| same_element(b)) {
                     Some((id, _)) => *id,
                     None => {
                         let id = Uuid::now_v7();
@@ -173,8 +251,8 @@ pub async fn propose(
         }
         for body in fresh {
             body.check().map_err(|m| wrong(&m))?;
-            // The same text sent twice.
-            if all.iter().any(|(_, b)| *b == body) {
+            // The same text sent twice, also on another day or after it was accepted.
+            if all.iter().any(|(_, b)| same(b, &body)) {
                 already_there += 1;
                 continue;
             }
@@ -189,6 +267,16 @@ pub async fn propose(
     unlock(&mut tx, user.id, last).await?;
     tx.commit().await?;
     Ok(Json(Proposed { proposed, already_there }))
+}
+
+fn same(a: &Body, b: &Body) -> bool {
+    match (a, b) {
+        (Body::Note(a), Body::Note(b)) => {
+            let day = if a.kind == NoteKind::Summary { a.day } else { b.day };
+            Note { day, proposed: b.proposed, ..a.clone() } == *b
+        }
+        (a, b) => a == b,
+    }
 }
 
 pub fn record(id: Uuid, revision: i64, now: chrono::DateTime<Utc>, body: &Body) -> Record {

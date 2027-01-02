@@ -295,7 +295,7 @@ fn tools() -> Vec<Tool> {
             "read_dreams",
             "Przeczytaj sny",
             Does::Read,
-            "Whole dreams with their notes, emotions, symbols and the dreams the user connected them with. Ask again for those in `left_out`. The kinds of notes: `edited` (a tidied version), `association`, `interpretation`, `reflection`. The origin of an interpretation: `own`, `archive`, `reading`, `agent`.",
+            "Whole dreams with their notes, emotions, symbols and the dreams the user connected them with. Ask again for those in `left_out`. The kinds of notes: `edited` (a tidied version), `association`, `interpretation`, `reflection`, and `title`, a proposed one. The origin of an interpretation: `own`, `archive`, `reading`, `agent`.",
             json!({ "ids": { "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1, "maxItems": MAX_READ, "description": "From search_dreams" } }),
             json!(["ids"]),
         ),
@@ -303,7 +303,7 @@ fn tools() -> Vec<Tool> {
             "read_waking_days",
             "Samopoczucie i refleksje",
             Does::Read,
-            "How the user felt when awake, day by day, and their notes that are not about a dream or a symbol.",
+            "How the user felt when awake, day by day, and their notes that are not about a dream or a symbol. A `summary` is of the month that starts on its day.",
             json!({ "from": day("The first day, YYYY-MM-DD"), "to": day("The last day, YYYY-MM-DD") }),
             json!([]),
         ),
@@ -311,14 +311,48 @@ fn tools() -> Vec<Tool> {
             "propose_additions",
             "Zaproponuj dodatki do snów",
             Does::Propose,
-            "Proposes additions to dreams that are in the journal: a tidied version of the text, an interpretation, an emotion, or a symbol, person, place or archetype. They wait in the app for the user's decision; the original stays. Show the user first and wait for their yes. All are saved or, on a mistake, none.",
+            "Proposes additions to dreams that are in the journal: a title, a tidied version of the text, an association or a reflection that the user said, an interpretation, an emotion, a symbol, person, place or archetype, or a connection with another dream; and a summary of a month. They wait in the app for the user's decision; the original stays. Show the user first and wait for their yes. All are saved or, on a mistake, none.",
             json!({ "proposals": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "oneOf": [
                 {
                     "type": "object", "required": ["dream_id", "type", "text"],
                     "properties": {
                         "dream_id": text("From search_dreams"),
-                        "type": one_of(&["edited", "interpretation"], "A tidied version of the text, or an interpretation worded as a hypothesis"),
+                        "type": one_of(&["edited", "title"], "A tidied version of the text, or a short title for a dream; one that has a title keeps it unless the user accepts yours"),
                         "text": text("In Polish"),
+                    },
+                },
+                {
+                    "type": "object", "required": ["dream_id", "type", "text"],
+                    "properties": {
+                        "dream_id": text("From search_dreams"),
+                        "type": one_of(&["association", "reflection"], "What the dream reminds the user of, or their own thought about it. Only what they said in this conversation, in the first person and close to their words, never yours"),
+                        "text": text("In Polish"),
+                    },
+                },
+                {
+                    "type": "object", "required": ["dream_id", "type", "text", "origin"],
+                    "properties": {
+                        "dream_id": text("From search_dreams"),
+                        "type": { "const": "interpretation" },
+                        "origin": one_of(&["agent", "archive"], "`agent` for a new one, from you; `archive` for an old one that the user gave you from their notes, copied as it was"),
+                        "text": text("In Polish. A new one is worded as a hypothesis"),
+                    },
+                },
+                {
+                    "type": "object", "required": ["dream_id", "type", "other_id", "why"],
+                    "properties": {
+                        "dream_id": text("From search_dreams"),
+                        "type": { "const": "link" },
+                        "other_id": text("The other dream, from search_dreams"),
+                        "why": text("What both dreams have in common, in Polish, in one sentence; the user sees it"),
+                    },
+                },
+                {
+                    "type": "object", "required": ["type", "month", "text"],
+                    "properties": {
+                        "type": { "const": "summary" },
+                        "month": text("The month, like `2026-12`"),
+                        "text": text("In Polish: what came back in the dreams of that month, from the journal only. Hypotheses are worded as such"),
                     },
                 },
                 {
@@ -361,7 +395,8 @@ fn tools() -> Vec<Tool> {
                         "day": day("YYYY-MM-DD, the day of waking up. Ask the user when you don't know"),
                         "day_certain": { "type": "boolean", "description": "false when the user isn't sure of the day" },
                         "original": text("Needed for a dream: the user's own words to the letter"),
-                        "title": text("Only one that the user gave"),
+                        "title": text("The one that the user gave, or yours with `title_by_agent`"),
+                        "title_by_agent": { "type": "boolean", "description": "true when the title is your proposal; the user sees that and can change it" },
                         "recall": one_of(&["clear", "fragment"], "Leave it out when nobody said"),
                         "notes": { "type": "array", "maxItems": 100, "items": {
                             "type": "object", "required": ["kind", "text"], "additionalProperties": false,

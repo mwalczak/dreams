@@ -20,12 +20,13 @@ macro_rules! words {
 words! {
     EntryKind: Dream, NotRemembered;
     Recall: Clear, Fragment;
-    NoteKind: Edited, Association, Interpretation, Reflection, Meaning;
+    NoteKind: Edited, Association, Interpretation, Reflection, Meaning, Title, Summary, Observation, Sighting, Alternative;
     Origin: Own, Archive, Reading, Agent;
     Phase: During, After, Awake;
     Intensity: Light, Clear, Strong;
     Mood: Heavy, Uneasy, Neutral, Calm, Light;
     ElementKind: Symbol, Person, Place, Archetype;
+    RitualStatus: Suggested, Planned, Done;
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -38,6 +39,10 @@ pub enum Body {
     Element(Element),
     Occurrence(Occurrence),
     Link(Link),
+    Ritual(Ritual),
+    Synchronicity(Synchronicity),
+    Tie(Tie),
+    Photo(Photo),
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -55,6 +60,9 @@ pub struct Note {
     pub kind: NoteKind,
     pub dream_id: Option<Uuid>,
     pub element_id: Option<Uuid>,
+    /// The ritual or the synchronicity it is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about_id: Option<Uuid>,
     pub origin: Option<Origin>,
     pub day: NaiveDate,
     pub text: String,
@@ -67,6 +75,8 @@ pub struct Note {
 pub struct Feeling {
     pub dream_id: Option<Uuid>,
     pub check_in_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about_id: Option<Uuid>,
     pub phase: Phase,
     pub name: String,
     pub intensity: Option<Intensity>,
@@ -99,6 +109,43 @@ pub struct Occurrence {
 pub struct Link {
     pub dream_id: Uuid,
     pub other_id: Uuid,
+    /// What connects them, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(default)]
+    pub proposed: bool,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Ritual {
+    pub name: String,
+    pub about: String,
+    pub intention: String,
+    pub status: RitualStatus,
+    pub prepared: Option<NaiveDate>,
+    pub performed: Option<NaiveDate>,
+}
+
+/// Something that came true, or seemed to: an experience with the day of a dream or a foreboding, and that of what happened later.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Synchronicity {
+    pub title: Option<String>,
+    pub text: String,
+    pub foreseen: Option<NaiveDate>,
+    pub happened: Option<NaiveDate>,
+}
+
+/// Connects a ritual or a synchronicity with a dream, an element or a ritual.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Tie {
+    pub about_id: Uuid,
+    pub other_id: Uuid,
+}
+
+/// A picture of a ritual. What is in it goes apart (`routes/photos.rs`).
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Photo {
+    pub about_id: Uuid,
 }
 
 impl Body {
@@ -109,18 +156,23 @@ impl Body {
     }
 
     pub fn check(&self) -> Result<(), String> {
-        let (text, name) = match self {
-            Self::Dream(d) => (&*d.original, d.title.as_deref().unwrap_or_default()),
-            Self::Note(n) => (&*n.text, ""),
-            Self::Feeling(f) => ("", &*f.name),
-            Self::Element(e) => ("", &*e.name),
-            Self::CheckIn(_) | Self::Occurrence(_) | Self::Link(_) => ("", ""),
+        let (texts, name) = match self {
+            Self::Dream(d) => ([&*d.original, ""], d.title.as_deref().unwrap_or_default()),
+            // It becomes the title of its dream.
+            Self::Note(n) if n.kind == NoteKind::Title => (["", ""], &*n.text),
+            Self::Note(n) => ([&*n.text, ""], ""),
+            Self::Feeling(f) => (["", ""], &*f.name),
+            Self::Element(e) => (["", ""], &*e.name),
+            Self::Link(l) => ([l.why.as_deref().unwrap_or_default(), ""], ""),
+            Self::Ritual(r) => ([&*r.about, &*r.intention], &*r.name),
+            Self::Synchronicity(s) => ([&*s.text, ""], s.title.as_deref().unwrap_or_default()),
+            Self::CheckIn(_) | Self::Occurrence(_) | Self::Tie(_) | Self::Photo(_) => (["", ""], ""),
         };
-        if text.len() > MAX_TEXT || name.len() > MAX_NAME {
+        if texts.iter().any(|t| t.len() > MAX_TEXT) || name.len() > MAX_NAME {
             return Err("the text is too long".to_owned());
         }
         // Postgres can't keep it.
-        if text.contains('\0') || name.contains('\0') {
+        if texts.iter().any(|t| t.contains('\0')) || name.contains('\0') {
             return Err("the text has a character that can't be stored".to_owned());
         }
         Ok(())

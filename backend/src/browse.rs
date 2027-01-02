@@ -44,7 +44,11 @@ impl Journal {
                     journal.elements.insert(id, element);
                 }
                 Ok(Body::Occurrence(o)) => journal.occurrences.push((o.dream_id, o.element_id, o.proposed)),
+                // Only those the user has accepted.
+                Ok(Body::Link(link)) if link.proposed => {}
                 Ok(Body::Link(link)) => journal.links.push((link.dream_id, link.other_id)),
+                // The chat isn't shown these.
+                Ok(Body::Ritual(_) | Body::Synchronicity(_) | Body::Tie(_) | Body::Photo(_)) => {}
                 // Records are checked when they come, so there are none.
                 Err(_) => {}
             }
@@ -90,7 +94,7 @@ impl Journal {
                 meaning: self
                     .notes
                     .iter()
-                    .filter(|n| n.element_id == Some(*id) && !n.proposed)
+                    .filter(|n| n.kind == NoteKind::Meaning && n.element_id == Some(*id) && !n.proposed)
                     .map(|n| &*n.text)
                     .collect(),
             })
@@ -221,7 +225,7 @@ impl Journal {
             notes: self
                 .notes
                 .iter()
-                .filter(|n| n.dream_id.is_none() && n.element_id.is_none() && within(n.day))
+                .filter(|n| n.dream_id.is_none() && n.element_id.is_none() && n.about_id.is_none() && within(n.day))
                 .map(NoteRead::new)
                 .collect(),
         }

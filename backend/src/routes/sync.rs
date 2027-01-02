@@ -87,6 +87,9 @@ pub async fn push(
             body,
         };
         store(&mut tx, user.id, &record).await?;
+        if record.kind == "photo" && record.deleted_at.is_some() {
+            super::photos::forget(&mut tx, user.id, record.id).await?;
+        }
         accepted.push(Accepted { id: record.id, revision: record.revision });
     }
     unlock(&mut tx, user.id, last).await?;
@@ -138,6 +141,10 @@ pub async fn store(db: &mut PgConnection, user: Uuid, r: &Record) -> sqlx::Resul
 pub struct Since {
     #[serde(default)]
     since: i64,
+    /// What the phone can read: 2 knows all. An app from before 2027 says nothing here. It stops at a record it doesn't
+    /// know, so it gets only the others, and reads everything again once it is updated.
+    #[serde(default)]
+    format: i32,
 }
 
 #[derive(Serialize)]
@@ -151,13 +158,24 @@ pub struct Pulled {
 pub async fn pull(
     State(state): State<AppState>,
     user: SignedInUser,
-    Query(Since { since }): Query<Since>,
+    Query(Since { since, format }): Query<Since>,
 ) -> ApiResult<Json<Pulled>> {
     let mut records: Vec<Record> =
-        sqlx::query_as("SELECT * FROM records WHERE user_id = $1 AND revision > $2 ORDER BY revision LIMIT $3")
+        sqlx::query_as(
+            "SELECT * FROM records
+             WHERE user_id = $1 AND revision > $2 AND ($4 >= 2 OR deleted_at IS NOT NULL OR NOT (
+               kind IN ('ritual', 'synchronicity', 'tie', 'photo')
+               OR coalesce(body->>'about_id', '') <> ''
+               OR kind = 'note' AND body->>'kind' NOT IN ('edited', 'association', 'interpretation', 'reflection', 'meaning')
+               OR coalesce(body->>'proposed', '') = 'true'
+                 AND (kind = 'link' OR kind = 'note' AND body->>'kind' IN ('association', 'reflection'))
+             ))
+             ORDER BY revision LIMIT $3",
+        )
             .bind(user.id)
             .bind(since)
             .bind(MAX_RECORDS as i64 + 1)
+            .bind(format)
             .fetch_all(&state.db)
             .await?;
     let more = records.len() > MAX_RECORDS;

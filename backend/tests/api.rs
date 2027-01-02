@@ -1271,3 +1271,139 @@ async fn a_chat_reads_and_proposes(db: PgPool) {
     let (_, answer) = app.mcp(&chat, "tools/call", json!({ "name": "decide", "arguments": {} })).await;
     assert!(answer["error"].is_object(), "{answer}");
 }
+
+#[sqlx::test]
+async fn a_chat_proposes_titles_thoughts_connections_and_summaries(db: PgPool) {
+    let app = TestApp::new(db);
+    let ola = app.sign_in("ola@example.com").await;
+    app.push(&ola, json!([dream(DREAM, 0, "Las", "Idę przez las."), dream(OTHER, 0, "Rzeka", "Płynę.")])).await;
+    let (chat, _) = app.connect("ola@example.com").await;
+    let proposals = json!({ "proposals": [
+        { "dream_id": DREAM, "type": "title", "text": " Ciemny  las " },
+        { "dream_id": DREAM, "type": "association", "text": "Dom babci" },
+        { "dream_id": DREAM, "type": "reflection", "text": "Chcę tam wrócić." },
+        { "dream_id": DREAM, "type": "interpretation", "text": "Może droga" },
+        { "dream_id": DREAM, "type": "interpretation", "origin": "archive", "text": "Zmiana" },
+        { "dream_id": DREAM, "type": "link", "other_id": OTHER, "why": "W obu jest droga." },
+        { "type": "summary", "month": "2026-12", "text": "Dwa sny o drodze." },
+    ] });
+    let sent = app.tool(&chat, "propose_additions", proposals.clone()).await.unwrap();
+    assert_eq!(sent, json!({ "proposed": 7, "already_there": 0 }));
+    let sent = app.tool(&chat, "propose_additions", proposals).await.unwrap();
+    assert_eq!(sent, json!({ "proposed": 0, "already_there": 7 }));
+
+    let new = app.get("/v1/sync?since=2&format=2", &ola).await["records"].clone();
+    let new: Vec<_> = new.as_array().unwrap().iter().map(|r| &r["body"]).collect();
+    assert!(new.iter().all(|b| b["proposed"] == true));
+    assert_eq!(new[0]["text"], "Ciemny las");
+    assert_eq!((&new[3]["origin"], &new[4]["origin"]), (&json!("agent"), &json!("archive")));
+    assert_eq!((&new[5]["other_id"], &new[5]["why"]), (&json!(OTHER), &json!("W obu jest droga.")));
+    assert_eq!((&new[6]["day"], &new[6]["dream_id"]), (&json!("2026-12-01"), &Value::Null));
+    // An older app would stop at what it doesn't know, or take a proposal for the user's own.
+    let old = app.get("/v1/sync?since=2", &ola).await["records"].clone();
+    assert_eq!(old.as_array().unwrap().len(), 2, "only the interpretations: {old}");
+
+    // A connection is the user's only once accepted.
+    let read = app.tool(&chat, "read_dreams", json!({ "ids": [DREAM] })).await.unwrap();
+    assert_eq!(read["dreams"][0]["connected_dreams"], json!([]));
+
+    for bad in [
+        json!({ "type": "title", "text": "Bez snu" }),
+        json!({ "dream_id": DREAM, "type": "title", "text": "x".repeat(600) }),
+        json!({ "dream_id": DREAM, "type": "interpretation", "origin": "own", "text": "x" }),
+        json!({ "dream_id": DREAM, "type": "link", "other_id": DREAM, "why": "x" }),
+        json!({ "dream_id": DREAM, "type": "link", "other_id": CHAT, "why": "x" }),
+        json!({ "dream_id": DREAM, "type": "summary", "month": "2026-12", "text": "x" }),
+        json!({ "type": "summary", "month": "2999-01", "text": "x" }),
+        json!({ "type": "summary", "month": "grudzień", "text": "x" }),
+    ] {
+        assert!(app.tool(&chat, "propose_additions", json!({ "proposals": [bad] })).await.is_err(), "{bad}");
+    }
+}
+
+#[sqlx::test]
+async fn a_new_dream_can_be_changed_before_it_is_accepted(db: PgPool) {
+    let app = TestApp::new(db);
+    let ola = app.sign_in("ola@example.com").await;
+    let (chat, _) = app.connect("ola@example.com").await;
+    let mut entry = full("1", "Idę przez las.");
+    entry["title_by_agent"] = json!(true);
+    app.tool(&chat, "propose_dreams", json!({ "dreams": [entry] })).await.unwrap();
+    let waiting = app.get("/v1/dream-proposals", &ola).await["items"][0].clone();
+    assert_eq!(waiting["entry"]["title_by_agent"], true);
+    let accept = |edited: Value| json!({ "accept": [{ "id": waiting["id"], "without": { "notes": [0, 1] }, "edited": edited }] });
+    for bad in [json!({ "notes": { "9": "x" } }), json!({ "elements": { "0": " " } }), json!({ "original": "Inny" })] {
+        let (status, _) = app.call(Method::POST, "/v1/dream-proposals/decisions", &ola, accept(bad.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    // The places are those of the whole entry, and two with one name become one.
+    let edited = json!({ "title": "Stary las", "notes": { "2": "Mój wybór" }, "feelings": { "1": "Lęk" }, "elements": { "0": "rzeka" } });
+    app.post("/v1/dream-proposals/decisions", &ola, accept(edited)).await;
+    let journal = app.journal(&ola).await;
+    assert_eq!(
+        (&journal["dreams"][0]["title"], &journal["dreams"][0]["original"]),
+        (&json!("Stary las"), &json!("Idę przez las."))
+    );
+    assert_eq!(journal["notes"][0]["text"], "Mój wybór");
+    let phases: Vec<_> =
+        journal["feelings"].as_array().unwrap().iter().map(|f| (f["phase"].clone(), f["name"].clone())).collect();
+    assert_eq!(phases, [(json!("during"), json!("lęk")), (json!("after"), json!("lęk"))]);
+    assert!(journal["elements"].as_array().unwrap().iter().any(|e| e["name"] == "rzeka"));
+}
+
+#[sqlx::test]
+async fn rituals_keep_their_photos(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ola, jan) = (app.sign_in("ola@example.com").await, app.sign_in("jan@example.com").await);
+    let photo = "00000000-0000-4000-8000-0000000000cc";
+    let sent = json!([
+        record(
+            DREAM,
+            0,
+            "ritual",
+            json!({ "name": "Świeca", "about": "", "intention": "Spokój", "status": "planned", "prepared": "2026-12-30", "performed": null })
+        ),
+        record(
+            OTHER,
+            0,
+            "synchronicity",
+            json!({ "title": null, "text": "Spotkanie", "foreseen": "2026-12-20", "happened": "2026-12-30" })
+        ),
+        record("00000000-0000-4000-8000-0000000000dd", 0, "tie", json!({ "about_id": OTHER, "other_id": DREAM })),
+        record(
+            "00000000-0000-4000-8000-0000000000ee",
+            0,
+            "note",
+            json!({ "kind": "observation", "dream_id": null, "element_id": null, "about_id": DREAM, "origin": null, "day": "2026-12-30", "text": "Lżej" })
+        ),
+        record(photo, 0, "photo", json!({ "about_id": DREAM })),
+    ]);
+    assert_eq!(app.push(&ola, sent).await["accepted"].as_array().unwrap().len(), 5);
+    assert_eq!(app.get("/v1/sync?format=2", &ola).await["records"].as_array().unwrap().len(), 5);
+    assert_eq!(app.get("/v1/sync", &ola).await["records"], json!([]), "an older app gets none of it");
+
+    let send = async |method: Method, token: &str, id: &str, data: &[u8]| {
+        let request = Request::builder().method(method).uri(format!("/v1/photos/{id}"));
+        let request =
+            request.header(header::AUTHORIZATION, format!("Bearer {token}")).body(Body::from(data.to_vec())).unwrap();
+        let response = app.router.clone().oneshot(request).await.unwrap();
+        (response.status(), response.into_body().collect().await.unwrap().to_bytes().to_vec())
+    };
+    let jpeg = b"\xff\xd8\xff invented".to_vec();
+    assert_eq!(send(Method::GET, &ola, photo, b"").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(send(Method::PUT, &ola, photo, b"<html>").await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(send(Method::PUT, &ola, DREAM, &jpeg).await.0, StatusCode::NOT_FOUND, "a ritual is not a photo");
+    assert_eq!(send(Method::PUT, &ola, photo, &vec![0xff; 3 << 20]).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(send(Method::PUT, &ola, photo, &jpeg).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(send(Method::GET, &ola, photo, b"").await, (StatusCode::OK, jpeg.clone()));
+    let (chat, _) = app.connect("ola@example.com").await;
+    for (token, wanted) in [(&jan, StatusCode::NOT_FOUND), (&chat, StatusCode::UNAUTHORIZED)] {
+        assert_eq!(send(Method::GET, token, photo, b"").await.0, wanted);
+        assert_eq!(send(Method::PUT, token, photo, &jpeg).await.0, wanted);
+    }
+
+    let mut gone = record(photo, 5, "photo", json!({ "about_id": DREAM }));
+    gone["deleted_at"] = json!("2026-12-30T08:00:00Z");
+    app.push(&ola, json!([gone])).await;
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM photos").fetch_one(&app.db).await.unwrap(), 0);
+}
