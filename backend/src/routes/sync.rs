@@ -141,7 +141,8 @@ pub async fn store(db: &mut PgConnection, user: Uuid, r: &Record) -> sqlx::Resul
 pub struct Since {
     #[serde(default)]
     since: i64,
-    /// What the phone can read: 3 knows all, 2 all but insights, and an app from before 2027 says nothing here. It stops
+    /// What the phone can read: 4 knows all, 3 all but the motifs, mottos and connections of the atlas, 2 not
+    /// insights either, and an app from before 2027 says nothing here. It stops
     /// at a record it doesn't know, so it gets only the others, and reads everything again once it is updated.
     #[serde(default)]
     format: i32,
@@ -173,6 +174,15 @@ pub async fn pull(
              AND ($4 >= 3 OR deleted_at IS NOT NULL OR NOT (
                kind = 'insight'
                OR body->>'about_id' IN (SELECT id::text FROM records WHERE user_id = $1 AND kind = 'insight')
+             ))
+             AND ($4 >= 4 OR deleted_at IS NOT NULL OR NOT (
+               kind = 'element_link'
+               OR kind = 'note' AND (body->>'kind' = 'motto'
+                 OR coalesce(body->>'element_id', '') <> '' AND coalesce(body->>'proposed', '') = 'true')
+               OR kind = 'element' AND (body->>'kind' = 'motif' OR coalesce(body->>'proposed', '') = 'true')
+               OR kind = 'occurrence' AND body->>'element_id' IN (
+                 SELECT id::text FROM records WHERE user_id = $1 AND kind = 'element' AND deleted_at IS NULL
+                   AND (body->>'kind' = 'motif' OR coalesce(body->>'proposed', '') = 'true'))
              ))
              ORDER BY revision LIMIT $3",
         )

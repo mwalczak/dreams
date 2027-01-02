@@ -51,6 +51,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mwalczak.dreams.data.AcceptedProposal
 import com.mwalczak.dreams.data.Decisions
 import com.mwalczak.dreams.data.EditedParts
+import com.mwalczak.dreams.data.Element
+import com.mwalczak.dreams.data.ElementLink
 import com.mwalczak.dreams.data.Insight
 import com.mwalczak.dreams.data.Journal
 import com.mwalczak.dreams.data.JournalStore
@@ -59,6 +61,7 @@ import com.mwalczak.dreams.data.Note
 import com.mwalczak.dreams.data.NoteKind
 import com.mwalczak.dreams.data.Offer
 import com.mwalczak.dreams.data.ProposalSort
+import com.mwalczak.dreams.data.Record
 import com.mwalczak.dreams.data.Sync
 import com.mwalczak.dreams.data.Waiting
 import com.mwalczak.dreams.data.WholeDream
@@ -92,12 +95,12 @@ private class Asked(val title: String, val text: String, val yes: String, val do
 /** Everything that the user's agent proposed, in one place. */
 @Composable
 fun InboxScreen(
-    journal: Journal, store: JournalStore, sync: Sync, notice: InboxNotice, onBack: () -> Unit, onDream: (String) -> Unit, onInsight: (String) -> Unit, onEditInsight: (String) -> Unit, onMonth: (YearMonth) -> Unit,
+    start: ProposalSort?, journal: Journal, store: JournalStore, sync: Sync, notice: InboxNotice, onBack: () -> Unit, onDream: (String) -> Unit, onInsight: (String) -> Unit, onEditInsight: (String) -> Unit, onMonth: (YearMonth) -> Unit, onElement: (String) -> Unit,
 ) {
     val attempt = rememberAttempt()
     val synced by sync.state.collectAsStateWithLifecycle()
     val queue by sync.queue.collectAsStateWithLifecycle()
-    var filter by rememberSaveable { mutableStateOf<ProposalSort?>(null) }
+    var filter by rememberSaveable { mutableStateOf(start) }
     var selected by rememberSaveable(stateSaver = jsonSaver()) { mutableStateOf(emptySet<String>()) }
     var leftOut by rememberSaveable(stateSaver = jsonSaver()) { mutableStateOf(emptyMap<String, LeftOut>()) }
     var edited by rememberSaveable(stateSaver = jsonSaver()) { mutableStateOf(emptyMap<String, EditedParts>()) }
@@ -170,7 +173,7 @@ fun InboxScreen(
                         !attempt.busy, onDream, { decide(listOf(one), accept = true) },
                     ) { asked = Asked("Odrzucić ten wpis?", "Jego treść zniknie. Agent nie doda tego samego wpisu ponownie.", "Odrzuć wpis", { decide(listOf(one), accept = false) }) }
                     is Offer -> OfferCard(
-                        one, journal, one.id in selected, select, !attempt.busy, onDream, onInsight, onMonth, { onEditInsight(one.id) },
+                        one, journal, one.id in selected, select, !attempt.busy, onDream, onInsight, onMonth, onElement, { onEditInsight(one.id) },
                         { text -> decide(listOf(one), accept = true, if (text == null) emptyMap() else mapOf(one.id to text)) },
                     ) { decide(listOf(one), accept = false) }
                 }
@@ -222,7 +225,7 @@ fun OfferHeading(what: String, at: Instant?, selected: Boolean, name: String, on
 
 @Composable
 private fun OfferCard(
-    offer: Offer, journal: Journal, selected: Boolean, onSelect: (Boolean) -> Unit, enabled: Boolean, onDream: (String) -> Unit, onInsight: (String) -> Unit, onMonth: (YearMonth) -> Unit,
+    offer: Offer, journal: Journal, selected: Boolean, onSelect: (Boolean) -> Unit, enabled: Boolean, onDream: (String) -> Unit, onInsight: (String) -> Unit, onMonth: (YearMonth) -> Unit, onElement: (String) -> Unit,
     onEditInsight: () -> Unit, onAccept: (edited: String?) -> Unit, onReject: () -> Unit,
 ) = Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainerHigh) {
     val record = offer.record
@@ -238,10 +241,14 @@ private fun OfferCard(
             record.aboutId?.let(journal::insight)?.let { TextLink("Odkrycie: ${it.name}") { onInsight(it.id) } }
             if (record.kind == NoteKind.Summary) YearMonth.from(record.day).let { month -> TextLink("Miesiąc: ${month.named()}") { onMonth(month) } }
         }
+        elementsOf(record).mapNotNull(journal::anyElement).forEach { one -> TextLink("Hasło: ${one.name}") { onElement(one.id) } }
         DecisionButtons("${worded.what}, ${worded.text}", enabled, { onAccept(null) }, { if (record is Insight) onEditInsight() else editing = true }, onReject)
     }
     if (editing) WritingSheet(worded.what, "", { editing = false }, worded.editable, SAVE_AND_ACCEPT) { onAccept(it) }
 }
+
+/** The entries of the atlas that a proposal is about. */
+private fun elementsOf(record: Record) = when (record) { is Note -> listOfNotNull(record.elementId); is Element -> listOf(record.id); is ElementLink -> listOf(record.elementId, record.otherId); else -> emptyList() }
 
 /** A long text shows its beginning first. */
 @Composable

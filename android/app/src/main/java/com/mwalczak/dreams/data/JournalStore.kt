@@ -147,13 +147,14 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
         id
     }
 
-    /** The ids of these elements, and those of them that are new. */
+    /** What to save of these elements, which are new or were only proposed until now, and the ids of all. */
     private fun elements(saved: Journal, drafts: List<ElementDraft>): Pair<List<Element>, List<String>> {
         val chosen = drafts.map { it.copy(name = it.name.trim()) }.filter { it.name.isNotEmpty() }.distinctBy { it.kind to plain(it.name) }
         val known = (saved.proposals.elements + saved.elements).associateBy { it.kind to plain(it.name) }
         val fresh = chosen.filter { (it.kind to plain(it.name)) !in known }.map { Element(newId(), it.kind, it.name, Stamp(now())) }
         val elements = known + fresh.associateBy { it.kind to plain(it.name) }
-        return fresh to chosen.map { elements.getValue(it.kind to plain(it.name)).id }
+        val all = chosen.map { elements.getValue(it.kind to plain(it.name)) }
+        return fresh + all.filter { it.proposed }.map { it.copy(proposed = false, stamp = it.stamp.changed(now())) } to all.map { it.id }
     }
 
     /** What to save so that a ritual or a synchronicity is connected with just these. */
@@ -256,23 +257,25 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
         val proposed = saved.proposals.of(dreamId)
         val now = now()
         fun Stamp.gone() = deleted(now)
+        val abandoned = abandoned(saved, proposed.occurrences)
         dao.settle(dreamId, Everything(
             // Deleting ends a conflict too: the version seen on the server goes with it.
             dreams = saved.dreams.filter { it.id == dreamId }.map { it.copy(stamp = it.stamp.gone().copy(revision = saved.conflicts[dreamId]?.stamp?.revision ?: it.stamp.revision)) },
-            notes = (saved.notes.filter { it.dreamId == dreamId } + proposed.notes).map { it.copy(stamp = it.stamp.gone()) },
+            notes = (saved.notes.filter { it.dreamId == dreamId } + proposed.notes + saved.proposals.notes.filter { note -> abandoned.any { it.id == note.elementId } }).map { it.copy(stamp = it.stamp.gone()) },
             feelings = (saved.feelings.filter { it.dreamId == dreamId } + proposed.feelings).map { it.copy(stamp = it.stamp.gone()) },
-            elements = abandoned(saved, proposed.occurrences).map { it.copy(stamp = it.stamp.gone()) },
+            elements = abandoned.map { it.copy(stamp = it.stamp.gone()) },
+            elementLinks = saved.proposals.elementLinks.filter { link -> abandoned.any { it.id == link.elementId || it.id == link.otherId } }.map { it.copy(stamp = it.stamp.gone()) },
             occurrences = (saved.occurrences.filter { it.dreamId == dreamId } + proposed.occurrences).map { it.copy(stamp = it.stamp.gone()) },
             links = (saved.links + saved.proposals.links).filter { it.dreamId == dreamId || it.otherId == dreamId }.map { it.copy(stamp = it.stamp.gone()) },
             ties = saved.ties.filter { it.otherId == dreamId }.map { it.copy(stamp = it.stamp.gone()) },
         ))
     }
 
-    /** Elements that nothing needs once these proposals are gone. */
+    /** Elements that nothing needs once these proposals are gone. An entry proposed on its own is decided about on its own. */
     private fun abandoned(saved: Journal, gone: List<Occurrence>): List<Element> {
         val left = (saved.proposals.occurrences - gone.toSet()).map { it.elementId }.toSet()
         val ids = gone.map { it.elementId }.toSet() - left
-        return saved.proposals.elements.filter { it.id in ids }
+        return saved.proposals.elements.filter { it.id in ids && !it.proposed }
     }
 
     /**
@@ -287,20 +290,34 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
         val (titles, notes) = saved.proposals.notes.filter { it.id in ids }.partition { it.kind == NoteKind.Title }
         val titled = titles.associateBy { it.dreamId }
 
-        // Another name is another element, which may be there already.
+        // Another name is another element, which may be there already. Then what is about the proposed one goes to it.
+        val known = saved.elements + saved.proposals.elements
+        val moved = HashMap<String, String>()
+        val entries = saved.proposals.elements.filter { it.proposed && it.id in ids }.map { entry ->
+            val name = if (entry.id in edited) named(textOf(entry.id, entry.name)) else entry.name
+            known.find { it.id != entry.id && it.kind == entry.kind && plain(it.name) == plain(name) }?.let { moved[entry.id] = it.id }
+            entry.copy(name = name)
+        }
         val renamed = saved.proposals.occurrences.filter { it.id in ids && it.id in edited }
-        val elementOf = (saved.elements + saved.proposals.elements).associateBy { it.id }
+        val elementOf = known.associateBy { it.id }
         val fresh = mutableListOf<Element>()
         val occurrences = saved.proposals.occurrences.filter { it.id in ids }.map { seenIn ->
             val element = elementOf[seenIn.elementId] ?: return@map seenIn
-            val name = if (seenIn.id in edited) named(textOf(seenIn.id, element.name)) else element.name
-            val same = if (name == element.name) element else (saved.elements + saved.proposals.elements + fresh).find { it.kind == element.kind && plain(it.name) == plain(name) }
+            if (seenIn.id !in edited) return@map seenIn.copy(elementId = moved[element.id] ?: element.id)
+            val name = named(textOf(seenIn.id, element.name))
+            val same = if (name == element.name) element else (known + fresh).find { it.kind == element.kind && plain(it.name) == plain(name) }
             seenIn.copy(elementId = (same ?: Element(newId(), element.kind, name, Stamp(now)).also(fresh::add)).id)
         }
+        val left = abandoned(saved, renamed.filter { old -> occurrences.none { it.elementId == old.elementId } })
+        left.forEach { old -> moved[old.id] = occurrences.first { one -> renamed.any { it.id == one.id && it.elementId == old.id } }.elementId }
+        fun ElementLink.moved() = copy(elementId = moved[elementId] ?: elementId, otherId = moved[otherId] ?: otherId)
+        val links = saved.proposals.elementLinks.filter { it.id in ids }.map { it.moved() }
+        val needed = notes.mapNotNull { moved[it.elementId] ?: it.elementId } + occurrences.map { it.elementId } + links.flatMap { listOf(it.elementId, it.otherId) }
         dao.save(Everything(
             // One title is enough, so the others that were proposed go.
             dreams = titled.mapNotNull { (id, note) -> saved.dream(id.orEmpty())?.let { it.copy(title = named(textOf(note.id, note.text)), stamp = it.stamp.changed(now)) } },
-            notes = notes.map { it.copy(text = textOf(it.id, it.text), proposed = false, stamp = it.stamp.changed(now)) } +
+            notes = notes.map { it.copy(elementId = moved[it.elementId] ?: it.elementId, text = textOf(it.id, it.text), proposed = false, stamp = it.stamp.changed(now)) } +
+                saved.proposals.notes.filter { it.id !in ids && it.elementId in moved }.map { it.copy(elementId = moved[it.elementId], stamp = it.stamp.changed(now)) } +
                 saved.proposals.notes.filter { it.kind == NoteKind.Title && it.dreamId in titled }.map { it.copy(stamp = it.stamp.deleted(now)) },
             feelings = saved.proposals.feelings.filter { it.id in ids }.mapIndexed { i, one ->
                 val feeling = one.copy(name = if (one.id in edited) named(textOf(one.id, one.name)).lowercase() else one.name)
@@ -308,8 +325,16 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
                 if (present.any { own -> own.name == feeling.name } || !seen.add(Triple(feeling.dreamId, feeling.phase, feeling.name))) one.copy(stamp = one.stamp.deleted(now))
                 else feeling.copy(proposed = false, position = (present.maxOfOrNull { own -> own.position } ?: -1) + 1 + i, stamp = feeling.stamp.changed(now))
             },
-            elements = fresh + abandoned(saved, renamed.filter { old -> occurrences.none { it.elementId == old.elementId } }).map { it.copy(stamp = it.stamp.deleted(now)) },
-            occurrences = occurrences.map {
+            elements = fresh + left.map { it.copy(stamp = it.stamp.deleted(now)) } +
+                entries.map { if (it.id in moved) it.copy(stamp = it.stamp.deleted(now)) else it.copy(proposed = false, stamp = it.stamp.changed(now)) } +
+                // Accepting anything about a new entry lets the entry in.
+                known.filter { one -> one.proposed && one.id in needed && entries.none { it.id == one.id } }.map { it.copy(proposed = false, stamp = it.stamp.changed(now)) },
+            elementLinks = links.map {
+                val pair = setOf(it.elementId, it.otherId)
+                if (pair.size == 1 || saved.elementLinks.any { own -> setOf(own.elementId, own.otherId) == pair } || !seen.add(pair)) it.copy(stamp = it.stamp.deleted(now))
+                else it.copy(why = it.why?.let { why -> textOf(it.id, why) }, proposed = false, stamp = it.stamp.changed(now))
+            } + saved.proposals.elementLinks.filter { it.id !in ids && it.moved() != it }.map { it.moved().run { copy(stamp = stamp.changed(now)) } },
+            occurrences = saved.proposals.occurrences.filter { it.id !in ids && it.elementId in moved }.map { it.copy(elementId = moved.getValue(it.elementId), stamp = it.stamp.changed(now)) } + occurrences.map {
                 if (saved.occurrences.any { own -> own.dreamId == it.dreamId && own.elementId == it.elementId } || !seen.add(it.dreamId to it.elementId)) it.copy(stamp = it.stamp.deleted(now))
                 else it.copy(proposed = false, stamp = it.stamp.changed(now))
             },
@@ -326,14 +351,18 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
         val now = now()
         val occurrences = saved.proposals.occurrences.filter { it.id in ids }
         val insights = saved.proposals.insights.filter { it.id in ids }
+        // With an entry of the atlas goes all that is proposed about it.
+        val elements = (saved.proposals.elements.filter { it.proposed && it.id in ids } + abandoned(saved, occurrences)).distinct()
+        val gone = elements.mapTo(HashSet()) { it.id }
         dao.save(Everything(
             // What is about an insight goes with it.
             insights = insights.map { it.copy(stamp = it.stamp.deleted(now)) },
             ties = saved.ties.filter { tie -> insights.any { it.id == tie.aboutId } }.map { it.copy(stamp = it.stamp.deleted(now)) },
-            notes = saved.proposals.notes.filter { note -> note.id in ids || insights.any { it.id == note.aboutId } }.map { it.copy(stamp = it.stamp.deleted(now)) },
+            notes = saved.proposals.notes.filter { note -> note.id in ids || note.elementId in gone || insights.any { it.id == note.aboutId } }.map { it.copy(stamp = it.stamp.deleted(now)) },
             feelings = saved.proposals.feelings.filter { it.id in ids }.map { it.copy(stamp = it.stamp.deleted(now)) },
-            elements = abandoned(saved, occurrences).map { it.copy(stamp = it.stamp.deleted(now)) },
-            occurrences = occurrences.map { it.copy(stamp = it.stamp.deleted(now)) },
+            elements = elements.map { it.copy(stamp = it.stamp.deleted(now)) },
+            elementLinks = saved.proposals.elementLinks.filter { it.id in ids || it.elementId in gone || it.otherId in gone }.map { it.copy(stamp = it.stamp.deleted(now)) },
+            occurrences = saved.proposals.occurrences.filter { it.id in ids || it.elementId in gone }.map { it.copy(stamp = it.stamp.deleted(now)) },
             links = saved.proposals.links.filter { it.id in ids }.map { it.copy(stamp = it.stamp.deleted(now)) },
         ))
     }
@@ -358,6 +387,21 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
 
     suspend fun addNote(kind: NoteKind, text: String, dreamId: String? = null, elementId: String? = null, origin: Origin? = null, aboutId: String? = null, day: LocalDate? = null) = writing.withLock {
         dao.save(Everything(notes = listOf(Note(newId(), kind, dreamId, elementId, origin, day ?: LocalDate.now(clock), text.trim(), Stamp(now()), aboutId = aboutId))))
+    }
+
+    /** An entry of the atlas with what it means. One that is there gets another meaning. Returns its id. */
+    suspend fun addEntry(kind: ElementKind, name: String, meaning: String): String = writing.withLock {
+        val (fresh, ids) = elements(dao.journal(), listOf(ElementDraft(kind, named(name))))
+        dao.save(Everything(elements = fresh, notes = listOf(Note(newId(), NoteKind.Meaning, elementId = ids.single(), day = LocalDate.now(clock), text = meaning.trim(), stamp = Stamp(now())))))
+        ids.single()
+    }
+
+    /** Connects an element with just these. */
+    suspend fun relate(elementId: String, wanted: Set<String>) = writing.withLock {
+        val now = now()
+        val present = dao.journal().relatedTo(elementId)
+        dao.save(Everything(elementLinks = present.filter { it.first.id !in wanted }.map { (_, link) -> link.copy(stamp = link.stamp.deleted(now)) } +
+            (wanted - elementId - present.mapTo(HashSet()) { it.first.id }).map { ElementLink(newId(), elementId, it, Stamp(now)) }))
     }
 
     suspend fun checkIn(mood: Mood?, feelings: List<FeelingDraft>) = writing.withLock {

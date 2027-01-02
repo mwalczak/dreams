@@ -30,12 +30,12 @@ W Claude Code: `claude mcp add --transport http atlas https://dreams-api.walczak
 | `journal_overview`, `search_dreams`, `read_dreams` | Czyta: przegląd, szukanie, całe sny z tym, co z nimi powiązane |
 | `read_waking_days` | Czyta: samopoczucie i refleksje, a w `entries` wewnętrzne odkrycia, rytuały i synchroniczności |
 | `look_at_photo` | Pokazuje jedno zdjęcie rytuału; cięższe niż 500 KB serwer zmniejsza. ChatGPT może go nie obejrzeć: są zgłoszenia, że gubi obrazy z MCP |
-| `propose_additions` | Proponuje tytuł, wersję poprawioną, skojarzenie, refleksję, interpretację, emocję, symbol, powiązanie snów, podsumowanie miesiąca, wewnętrzne odkrycie |
+| `propose_additions` | Proponuje tytuł, wersję poprawioną, skojarzenie, refleksję, interpretację, emocję, symbol, powiązanie snów, podsumowanie miesiąca, wewnętrzne odkrycie, hasło słownika w Atlasie (`atlas_entry`) |
 | `propose_dreams`, `list_proposed_dreams` | Proponuje całe nowe sny i sprawdza, co się z nimi stało |
 | `search_reports`, `read_report_comments`, `report_idea_or_bug` | Zgłoszenia pomysłów i błędów aplikacji |
 | `attach_to_report`, `file_upload_address` | Zdjęcia i filmy do zgłoszenia |
 
-Propozycje czekają w aplikacji. Przyjmowania, zmiany ani usuwania zapisów w MCP nie
+Propozycje czekają w aplikacji, w *Dziś → Do akceptacji*. Przyjmowania, zmiany ani usuwania zapisów w MCP nie
 ma. Zasady dla czatu są w `backend/skills/dreams/MCP.md`.
 
 ## Zdjęcia i filmy w zgłoszeniach

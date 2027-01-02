@@ -1334,7 +1334,7 @@ async fn a_chat_with_an_old_list_learns_what_is_new(db: PgPool) {
 
     let now = app.tool(&chat, "journal_overview", json!({})).await.unwrap()["tools_now"].take();
     assert_eq!(now["tools"], list.iter().map(|t| t["name"].clone()).collect::<Value>());
-    let kinds = "edited title association reflection interpretation link summary insight feeling element";
+    let kinds = "edited title association reflection interpretation link summary insight feeling element atlas_entry";
     assert_eq!(now["kinds_of_additions"], kinds.split(' ').collect::<Value>());
     assert_eq!(now["additions"], propose["inputSchema"]["properties"]["proposals"]["items"]["oneOf"]);
 
@@ -1404,6 +1404,86 @@ async fn a_chat_proposes_insights_with_old_dates_and_dreams(db: PgPool) {
         json!({ "type": "insight", "text": "x", "day": "2999-01-01" }),
         json!({ "type": "insight", "text": "x", "dream_ids": [OTHER] }),
         json!({ "type": "insight", "text": "x", "dream_id": DREAM }),
+    ] {
+        assert!(app.tool(&chat, "propose_additions", json!({ "proposals": [bad] })).await.is_err(), "{bad}");
+    }
+}
+
+#[sqlx::test]
+async fn a_chat_proposes_entries_of_the_atlas(db: PgPool) {
+    let app = TestApp::new(db);
+    let ola = app.sign_in("ola@example.com").await;
+    let water = "00000000-0000-7000-8000-0000000000c1";
+    let mut element = dream(water, 0, "", "");
+    element["kind"] = json!("element");
+    element["body"] = json!({ "kind": "symbol", "name": "woda" });
+    app.push(&ola, json!([dream(DREAM, 0, "Las", "Idę przez las."), element])).await;
+    let (chat, _) = app.connect("ola@example.com").await;
+    let proposals = json!({ "proposals": [
+        { "type": "atlas_entry", "kind": "motif", "name": " Spóźnianie  się ", "meaning": "Nie chcę zawieść.", "associations": ["Dworzec"], "motto": "Zdążę.",
+          "hypothesis": "Może chodzi o cudze tempo.", "related": [{ "kind": "symbol", "name": "Woda", "why": "Obie niosą." }], "dream_ids": [DREAM] },
+        { "type": "atlas_entry", "kind": "symbol", "name": "woda", "meaning": "Cisza.", "related": [{ "kind": "motif", "name": "spóźnianie się", "why": "Inaczej" }] },
+        { "type": "element", "dream_id": DREAM, "kind": "motif", "name": "Spóźnianie się" },
+    ] });
+    let sent = app.tool(&chat, "propose_additions", proposals.clone()).await.unwrap();
+    assert_eq!(sent, json!({ "proposed": 2, "already_there": 1 }));
+    let sent = app.tool(&chat, "propose_additions", proposals).await.unwrap();
+    assert_eq!(sent, json!({ "proposed": 0, "already_there": 3 }));
+
+    let new = app.get("/v1/sync?since=2&format=4", &ola).await["records"].clone();
+    let new = new.as_array().unwrap();
+    let motif = &new[0]["id"];
+    assert_eq!(new[0]["body"], json!({ "kind": "motif", "name": "Spóźnianie się", "proposed": true }));
+    let notes: Vec<_> =
+        new[1..5].iter().map(|r| (&r["body"]["kind"], &r["body"]["element_id"], &r["body"]["origin"])).collect();
+    let agent = json!("agent");
+    for (note, kind) in notes.iter().zip(["meaning", "association", "motto", "interpretation"]) {
+        assert_eq!(*note, (&json!(kind), motif, &agent));
+    }
+    assert_eq!(new[5]["kind"], "element_link");
+    assert_eq!(
+        new[5]["body"],
+        json!({ "element_id": motif, "other_id": water, "why": "Obie niosą.", "proposed": true })
+    );
+    assert_eq!(new[6]["body"], json!({ "dream_id": DREAM, "element_id": motif, "proposed": true }));
+    assert_eq!(
+        (new.len(), &new[7]["body"]["element_id"]),
+        (8, &json!(water)),
+        "the same connection from the other side is known"
+    );
+    // An app that doesn't know them yet must not stop at them.
+    for older in ["/v1/sync?since=2&format=3", "/v1/sync?since=2&format=2", "/v1/sync?since=2"] {
+        assert_eq!(app.get(older, &ola).await["records"], json!([]), "{older}");
+    }
+
+    // What waits isn't in the dictionary yet.
+    let elements = app.tool(&chat, "journal_overview", json!({})).await.unwrap()["elements"].take();
+    assert_eq!(elements, json!([{ "kind": "symbol", "name": "woda", "dreams": 0, "meaning": [] }]));
+    let accepted: Vec<_> = new
+        .iter()
+        .map(|r| {
+            let mut r = r.clone();
+            r["body"]["proposed"] = json!(false);
+            r
+        })
+        .collect();
+    app.push(&ola, json!(accepted)).await;
+    let elements = app.tool(&chat, "journal_overview", json!({})).await.unwrap()["elements"].take();
+    assert_eq!(
+        elements[0],
+        json!({
+            "kind": "motif", "name": "Spóźnianie się", "dreams": 1, "meaning": ["Nie chcę zawieść."], "associations": ["Dworzec"], "motto": "Zdążę.",
+            "hypotheses": ["Może chodzi o cudze tempo."], "related": [{ "kind": "symbol", "name": "woda", "why": "Obie niosą." }],
+        })
+    );
+    assert_eq!(elements[1]["related"][0]["name"], "Spóźnianie się");
+
+    for bad in [
+        json!({ "type": "atlas_entry", "kind": "motif", "name": " " }),
+        json!({ "type": "atlas_entry", "kind": "motif", "name": "x", "dream_id": DREAM }),
+        json!({ "type": "atlas_entry", "kind": "motif", "name": "x", "dream_ids": [OTHER] }),
+        json!({ "type": "atlas_entry", "kind": "motif", "name": "x", "related": [{ "kind": "motif", "name": "X", "why": "y" }] }),
+        json!({ "type": "atlas_entry", "kind": "motif", "name": "x", "related": [{ "kind": "symbol", "name": "y", "why": "" }] }),
     ] {
         assert!(app.tool(&chat, "propose_additions", json!({ "proposals": [bad] })).await.is_err(), "{bad}");
     }

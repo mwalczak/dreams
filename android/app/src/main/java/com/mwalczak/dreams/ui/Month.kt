@@ -38,7 +38,7 @@ fun MonthScreen(month: YearMonth, journal: Journal, store: JournalStore, onBack:
                 MonthInNumbers(month, journal.dreams)
             }
             journal.proposals.summaries[month]?.let { waiting ->
-                ProposalList(Proposals(notes = waiting), journal, { id, edited -> scope.launch { store.accept(setOf(id), if (edited == null) emptyMap() else mapOf(id to edited)) } }) { scope.launch { store.reject(it) } }
+                ProposalList(Proposals(notes = waiting), journal, onAccept = { id, edited -> scope.launch { store.accept(setOf(id), if (edited == null) emptyMap() else mapOf(id to edited)) } }) { scope.launch { store.reject(it) } }
             }
             Section("Podsumowania", onAdd = { writing = true }, addLabel = "Dodaj podsumowanie") {
                 val written = journal.summariesOf(month)

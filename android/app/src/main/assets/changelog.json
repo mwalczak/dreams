@@ -109,5 +109,16 @@
       "Z każdej propozycji przejdziesz do jej snu lub wpisu, a po powrocie lista będzie tam, gdzie była",
       "W Ja → Ustawienia → Powiadomienia możesz włączyć powiadomienie o nowych propozycjach. Na zablokowanym ekranie nie ma w nim niczego z dziennika"
     ]
+  },
+  {
+    "id": 11,
+    "date": "2027-01-02",
+    "title": "Twój słownik symboli i motywów",
+    "items": [
+      "W Atlasie są teraz także motywy, czyli powracające sytuacje i tematy. Każde hasło ma kartę ze znaczeniem dla Ciebie, własnymi skojarzeniami, zdaniem przewodnim oraz powiązanymi symbolami i motywami",
+      "Na karcie jest cała historia hasła: sny z emocjami, interpretacjami i odkryciami oraz to, jak zmieniało się znaczenie",
+      "Nowe hasło dodasz sama przez „Dodaj hasło” albo zaproponuje je połączony czat. Propozycje czekają w „Do akceptacji”",
+      "Hipotezy czatu są zawsze osobno od Twoich słów"
+    ]
   }
 ]

@@ -15,8 +15,8 @@ use crate::{
     error::{ApiError, ApiResult},
     extract::Json,
     records::{
-        Body, Element, ElementKind, Feeling, Insight, Intensity, Link, Note, NoteKind, Occurrence, Origin, Phase,
-        Record, Tie,
+        Body, Element, ElementKind, ElementLink, Feeling, Insight, Intensity, Link, Note, NoteKind, Occurrence, Origin,
+        Phase, Record, Tie,
     },
 };
 
@@ -37,7 +37,7 @@ pub struct Proposals {
 
 #[derive(Deserialize)]
 struct Proposal {
-    /// Needed by all but a summary and an insight.
+    /// Needed by all but a summary, an insight and an entry of the atlas.
     dream_id: Option<Uuid>,
     #[serde(flatten)]
     what: What,
@@ -94,6 +94,42 @@ enum What {
         kind: ElementKind,
         name: String,
     },
+    /// Of the user's own dictionary: a new one, or more for one that is there. Each part is decided about on its own.
+    AtlasEntry {
+        kind: ElementKind,
+        name: String,
+        /// The user's own words, and so are the next two.
+        meaning: Option<String>,
+        #[serde(default)]
+        associations: Vec<String>,
+        motto: Option<String>,
+        /// The chat's.
+        hypothesis: Option<String>,
+        #[serde(default)]
+        related: Vec<Related>,
+        #[serde(default)]
+        dream_ids: Vec<Uuid>,
+    },
+}
+
+#[derive(Deserialize)]
+struct Related {
+    kind: ElementKind,
+    name: String,
+    why: String,
+}
+
+/// The id of an element with this name, or a new one, which is added to `new`.
+fn element(all: &[(Uuid, Body)], new: &mut Vec<(Uuid, Body)>, kind: ElementKind, name: &str, proposed: bool) -> Uuid {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let same =
+        |b: &Body| matches!(b, Body::Element(e) if e.kind == kind && e.name.to_lowercase() == name.to_lowercase());
+    if let Some((id, _)) = all.iter().chain(new.iter()).find(|(_, b)| same(b)) {
+        return *id;
+    }
+    let id = Uuid::now_v7();
+    new.push((id, Body::Element(Element { kind, name, proposed })));
+    id
 }
 
 #[derive(Serialize)]
@@ -132,12 +168,15 @@ pub async fn propose(
     for (i, Proposal { dream_id, what }) in body.proposals.into_iter().enumerate() {
         let wrong = |m: &str| ApiError::BadRequest(format!("proposals[{i}]: {m}"));
         match dream_id.map(|id| remembered.get(&id)) {
-            None if matches!(what, What::Summary { .. } | What::Insight { .. }) => {}
+            None if matches!(what, What::Summary { .. } | What::Insight { .. } | What::AtlasEntry { .. }) => {}
             Some(_) if matches!(what, What::Summary { .. }) => {
                 return Err(wrong("a summary is about a month, so it has no dream_id"));
             }
             Some(_) if matches!(what, What::Insight { .. }) => {
                 return Err(wrong("an insight names its dreams in dream_ids, not in dream_id"));
+            }
+            Some(_) if matches!(what, What::AtlasEntry { .. }) => {
+                return Err(wrong("an entry of the atlas names its dreams in dream_ids, not in dream_id"));
             }
             None | Some(None) => return Err(wrong("there is no dream with this dream_id")),
             Some(Some(false)) if !matches!(what, What::Reflection { .. }) => {
@@ -281,26 +320,68 @@ pub async fn propose(
             What::Element { kind, name } => {
                 filled(&name)?;
                 let dream_id = dream_id.expect("checked above");
-                let name = name.trim().to_owned();
-                let same_element = |b: &Body| matches!(b, Body::Element(e) if e.kind == kind && e.name.to_lowercase() == name.to_lowercase());
-                let element_id = match all.iter().find(|(_, b)| same_element(b)) {
-                    Some((id, _)) => *id,
-                    None => {
-                        let id = Uuid::now_v7();
-                        let element = Body::Element(Element { kind, name });
-                        element.check().map_err(|m| wrong(&m))?;
-                        last += 1;
-                        store(&mut tx, user.id, &record(id, last, now, &element)).await?;
-                        all.push((id, element));
-                        id
-                    }
-                };
+                let mut new = Vec::new();
+                let element_id = element(&all, &mut new, kind, &name, false);
+                for (id, body) in new {
+                    body.check().map_err(|m| wrong(&m))?;
+                    last += 1;
+                    store(&mut tx, user.id, &record(id, last, now, &body)).await?;
+                    all.push((id, body));
+                }
                 let known = all.iter().any(
                     |(_, b)| matches!(b, Body::Occurrence(o) if o.dream_id == dream_id && o.element_id == element_id),
                 );
                 if !known {
                     fresh.push(Body::Occurrence(Occurrence { dream_id, element_id, proposed: true }));
                 }
+            }
+            What::AtlasEntry { kind, name, meaning, associations, motto, hypothesis, related, dream_ids } => {
+                filled(&name)?;
+                if dream_ids.iter().any(|id| remembered.get(id) != Some(&true)) {
+                    return Err(wrong("dream_ids: each has to be a dream of the journal"));
+                }
+                let mut new = Vec::new();
+                let element_id = element(&all, &mut new, kind, &name, true);
+                let mut parts = Vec::new();
+                let texts = (meaning.into_iter().map(|t| (NoteKind::Meaning, t)))
+                    .chain(associations.into_iter().map(|t| (NoteKind::Association, t)))
+                    .chain(motto.into_iter().map(|t| (NoteKind::Motto, t)))
+                    // Decided about on its own, so it never passes for the user's words.
+                    .chain(hypothesis.into_iter().map(|t| (NoteKind::Interpretation, t)));
+                for (kind, text) in texts.filter(|(_, text)| !text.trim().is_empty()) {
+                    let Body::Note(note) = note(kind, Origin::Agent, day, text) else { unreachable!() };
+                    parts.push(Body::Note(Note { element_id: Some(element_id), ..note }));
+                }
+                for Related { kind, name, why } in related {
+                    filled(&name)?;
+                    filled(&why)?;
+                    let other_id = element(&all, &mut new, kind, &name, true);
+                    if other_id == element_id {
+                        return Err(wrong("related: an entry can't be related to itself"));
+                    }
+                    let why = Some(why.trim().to_owned());
+                    parts.push(Body::ElementLink(ElementLink { element_id, other_id, why, proposed: true }));
+                }
+                for dream_id in dream_ids {
+                    parts.push(Body::Occurrence(Occurrence { dream_id, element_id, proposed: true }));
+                }
+                for body in parts {
+                    if !all.iter().chain(&new).any(|(_, b)| same(b, &body)) {
+                        new.push((Uuid::now_v7(), body));
+                    }
+                }
+                if new.is_empty() {
+                    already_there += 1;
+                    continue;
+                }
+                for (id, body) in new {
+                    body.check().map_err(|m| wrong(&m))?;
+                    last += 1;
+                    store(&mut tx, user.id, &record(id, last, now, &body)).await?;
+                    all.push((id, body));
+                }
+                proposed += 1;
+                continue;
             }
         }
         if fresh.is_empty() {
@@ -332,6 +413,12 @@ fn same(a: &Body, b: &Body) -> bool {
             let day = if a.kind == NoteKind::Summary { a.day } else { b.day };
             Note { day, proposed: b.proposed, ..a.clone() } == *b
         }
+        // However it is explained, and from whichever side.
+        (Body::ElementLink(a), Body::ElementLink(b)) => {
+            [a.element_id, a.other_id] == [b.element_id, b.other_id]
+                || [a.other_id, a.element_id] == [b.element_id, b.other_id]
+        }
+        (Body::Occurrence(a), Body::Occurrence(b)) => a.dream_id == b.dream_id && a.element_id == b.element_id,
         (a, b) => a == b,
     }
 }

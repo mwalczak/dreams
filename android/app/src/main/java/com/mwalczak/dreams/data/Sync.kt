@@ -289,6 +289,7 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
         is Tie -> copy(stamp = stamp)
         is Photo -> copy(stamp = stamp)
         is Insight -> copy(stamp = stamp)
+        is ElementLink -> copy(stamp = stamp)
     }
 
     private companion object {

@@ -88,7 +88,7 @@ fun InsightScreen(id: String, journal: Journal, store: JournalStore, onBack: () 
         NotesAbout("Refleksje", "Co myślisz o tym teraz?", id, NoteKind.Reflection, journal, store)
         val waiting = journal.proposals.about(id)
         if (waiting.notes.isNotEmpty()) Column(Modifier.padding(horizontal = GROUPS)) {
-            ProposalList(waiting, journal, { note, edited -> scope.launch { store.accept(setOf(note), if (edited == null) emptyMap() else mapOf(note to edited)) } }) { scope.launch { store.reject(it) } }
+            ProposalList(waiting, journal, onAccept = { note, edited -> scope.launch { store.accept(setOf(note), if (edited == null) emptyMap() else mapOf(note to edited)) } }) { scope.launch { store.reject(it) } }
         }
         val interpretations = journal.notesAbout(id, NoteKind.Interpretation)
         if (interpretations.isNotEmpty()) Section("Interpretacje agenta", Modifier.padding(horizontal = EDGE)) {

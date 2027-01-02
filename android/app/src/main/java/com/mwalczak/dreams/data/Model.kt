@@ -59,10 +59,10 @@ data class Dream(
 ) : Record
 
 /**
- * [Meaning] and [Sighting], a symbol met in waking life, are about an element; [Observation], made later, and [Alternative], another
+ * [Meaning], [Motto], one sentence that says it all, and [Sighting], a symbol met in waking life, are about an element; [Observation], made later, and [Alternative], another
  * way to explain it, about a ritual or a synchronicity. [Summary] is of the month that starts on its day, and [Title] is only ever proposed.
  */
-enum class NoteKind { Edited, Association, Interpretation, Reflection, Meaning, Title, Summary, Observation, Sighting, Alternative }
+enum class NoteKind { Edited, Association, Interpretation, Reflection, Meaning, Title, Summary, Observation, Sighting, Alternative, Motto }
 
 /** Where an interpretation comes from. All are hypotheses. */
 enum class Origin(val label: String) { Own("Własna"), Archive("Archiwalna"), Reading("Z lektury"), Agent("Od agenta AI") }
@@ -114,12 +114,36 @@ enum class Mood(val label: String) { Heavy("Ciężko"), Uneasy("Niespokojnie"), 
 data class CheckIn(@PrimaryKey override val id: String, val day: LocalDate, val mood: Mood?, @Embedded override val stamp: Stamp) : Record
 
 enum class ElementKind(val label: String, val plural: String) {
-    Symbol("Symbol", "Symbole"), Person("Osoba", "Osoby"), Place("Miejsce", "Miejsca"), Archetype("Archetyp", "Archetypy")
+    Symbol("Symbol", "Symbole"), Person("Osoba", "Osoby"), Place("Miejsce", "Miejsca"), Archetype("Archetyp", "Archetypy"),
+    /** A situation or a theme that comes back under different forms. */
+    Motif("Motyw", "Motywy"),
 }
 
-/** Something that comes back in dreams. What it means to the user is in notes of the kind [NoteKind.Meaning]. */
+/**
+ * Something that comes back in dreams, and an entry of the user's own dictionary. What it means to them is in its notes: [NoteKind.Meaning],
+ * [NoteKind.Association] and [NoteKind.Motto]. An [NoteKind.Interpretation] is the agent's hypothesis.
+ */
 @Entity(tableName = "elements")
-data class Element(@PrimaryKey override val id: String, val kind: ElementKind, val name: String, @Embedded override val stamp: Stamp) : Record
+data class Element(
+    @PrimaryKey override val id: String,
+    val kind: ElementKind,
+    val name: String,
+    @Embedded override val stamp: Stamp,
+    /** A new entry from the agent, until it or anything about it is accepted. */
+    @ColumnInfo(defaultValue = "0") val proposed: Boolean = false,
+) : Record
+
+/** Two elements that belong together for the user. */
+@Entity(tableName = "element_links", indices = [Index("element_id"), Index("other_id")])
+data class ElementLink(
+    @PrimaryKey override val id: String,
+    @ColumnInfo(name = "element_id") val elementId: String,
+    @ColumnInfo(name = "other_id") val otherId: String,
+    @Embedded override val stamp: Stamp,
+    /** What connects them, in the agent's words. */
+    val why: String? = null,
+    val proposed: Boolean = false,
+) : Record
 
 /** An element seen in a dream. */
 @Entity(tableName = "occurrences", indices = [Index("dream_id"), Index("element_id")])

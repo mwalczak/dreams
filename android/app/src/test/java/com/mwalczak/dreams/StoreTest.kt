@@ -18,6 +18,7 @@ import android.database.sqlite.SQLiteDatabase
 import com.mwalczak.dreams.data.DreamFilter
 import com.mwalczak.dreams.data.DreamLink
 import com.mwalczak.dreams.data.Element
+import com.mwalczak.dreams.data.ElementLink
 import com.mwalczak.dreams.data.Moment
 import com.mwalczak.dreams.data.RitualDraft
 import com.mwalczak.dreams.data.RitualStatus
@@ -275,7 +276,82 @@ class StoreTest {
     }
 
     @Test
-    fun `a journal of an older version opens with all that was in it`() = listOf(1, 2, 3).forEach { version ->
+    fun `an entry of the atlas from an agent waits apart from what the user wrote`() = runBlocking {
+        val dream = store.save(draft.copy(elements = listOf(ElementDraft(ElementKind.Symbol, "woda"))))
+        val water = journal().elements.single().id
+        val day = LocalDate.of(2026, 12, 30)
+        fun entry(id: String, name: String) = Element(id, ElementKind.Motif, name, Stamp(now), proposed = true)
+        fun note(id: String, element: String, kind: NoteKind) = Note(id, kind, elementId = element, origin = Origin.Agent, day = day, text = id, stamp = Stamp(now), proposed = true)
+        fun link(id: String, a: String, b: String) = ElementLink(id, a, b, Stamp(now), "Obie niosą", proposed = true)
+        db.journal().save(Everything(
+            elements = listOf(entry("late", "spóźnianie się"), entry("lost", "zgubienie"), entry("fall", "spadanie")),
+            notes = listOf(note("meaning", "late", NoteKind.Meaning), note("guess", "late", NoteKind.Interpretation), note("motto", water, NoteKind.Motto), note("lost note", "lost", NoteKind.Meaning)),
+            occurrences = listOf(Occurrence("late seen", dream, "late", Stamp(now), true), Occurrence("lost seen", dream, "lost", Stamp(now), true)),
+            elementLinks = listOf(link("late water", "late", water), link("water late", water, "late"), link("lost late", "lost", "late")),
+        ))
+        journal().let {
+            assertEquals(listOf("woda"), it.elements.map { e -> e.name })
+            assertEquals(setOf("late", "lost", "fall"), it.proposals.elements.mapTo(HashSet()) { e -> e.id })
+            assertEquals(12, it.offers.size)
+            assertTrue(it.mottosOf(water).isEmpty() && it.relatedTo(water).isEmpty())
+        }
+        // All about a rejected one goes with it.
+        store.reject(setOf("lost"))
+        assertEquals(setOf("late", "fall", "meaning", "guess", "motto", "late seen", "late water", "water late"), journal().offers.mapTo(HashSet()) { it.id })
+
+        // Anything accepted about a new entry lets it in, and the rest still waits.
+        store.accept(setOf("meaning"), mapOf("meaning" to "Nie chcę zawieść"))
+        journal().let {
+            assertEquals(listOf("Nie chcę zawieść"), it.meaningsOf("late").map { n -> n.text })
+            assertEquals(false, it.element("late")!!.proposed)
+            assertTrue(it.hypothesesOf("late").isEmpty() && it.dreamsWith("late").isEmpty())
+            assertEquals(setOf("guess", "late seen", "late water", "water late"), it.proposals.ofElement("late").run { notes + occurrences + elementLinks }.mapTo(HashSet()) { o -> o.id })
+        }
+        store.accept(setOf("guess", "late seen", "late water", "water late", "motto"))
+        journal().let {
+            assertEquals(listOf("fall"), it.offers.map { o -> o.id })
+            assertEquals("guess", it.hypothesesOf("late").single().text)
+            assertEquals(listOf("woda"), it.relatedTo("late").map { (e) -> e.name })
+            assertEquals(listOf("late"), it.relatedTo(water).map { (e) -> e.id })
+            assertEquals("motto", it.mottosOf(water).single().text)
+        }
+
+        // Another name may be one that is there.
+        db.journal().save(Everything(notes = listOf(note("fear", "fall", NoteKind.Association))))
+        store.accept(setOf("fall"), mapOf("fall" to "Spóźnianie się"))
+        journal().let {
+            assertEquals(setOf("woda", "spóźnianie się"), it.elements.mapTo(HashSet()) { e -> e.name })
+            assertEquals("late", it.proposals.notes.single().elementId)
+        }
+
+        // The user's own.
+        val own = store.addEntry(ElementKind.Motif, " Zejście  w głąb", "Cisza ")
+        assertEquals(own, store.addEntry(ElementKind.Motif, "zejście w głąb", "Spokój"))
+        store.relate(water, setOf(own))
+        journal().let {
+            assertEquals("Zejście w głąb", it.element(own)!!.name)
+            assertEquals(setOf("Cisza", "Spokój"), it.meaningsOf(own).mapTo(HashSet()) { n -> n.text })
+            assertEquals(listOf(own), it.relatedTo(water).map { (e) -> e.id })
+            assertEquals(listOf("InDream", "Meant"), it.historyOf(water).map { m -> m.javaClass.simpleName }.sorted())
+        }
+    }
+
+    @Test
+    fun `another name given in a dream takes along what waits about the element`() = runBlocking {
+        val dream = store.save(draft)
+        db.journal().save(Everything(
+            elements = listOf(Element("e", ElementKind.Symbol, "wodę", Stamp(now))), occurrences = listOf(Occurrence("seen", dream, "e", Stamp(now), true)),
+            notes = listOf(Note("n", NoteKind.Interpretation, elementId = "e", origin = Origin.Agent, day = LocalDate.of(2026, 12, 30), text = "Może cisza", stamp = Stamp(now), proposed = true)),
+        ))
+        store.accept(setOf("seen"), mapOf("seen" to "woda"))
+        journal().let {
+            assertEquals("woda", it.elementsOf(dream).single().name)
+            assertEquals(it.elements.single().id, it.proposals.notes.single().elementId)
+        }
+    }
+
+    @Test
+    fun `a journal of an older version opens with all that was in it`() = listOf(1, 2, 3, 4).forEach { version ->
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val file = context.getDatabasePath("old$version.db").apply { parentFile!!.mkdirs() }
         val schema = Json.parseToJsonElement(File("schemas/com.mwalczak.dreams.data.JournalDatabase/$version.json").readText()).jsonObject.getValue("database").jsonObject
@@ -288,6 +364,7 @@ class StoreTest {
             schema.getValue("setupQueries").jsonArray.forEach { old.execSQL(it.jsonPrimitive.content) }
             old.execSQL("INSERT INTO dreams VALUES ('d', 'Dream', 'Clear', '2026-12-30', 1, 'Las', 'Idę przez las.', 1000, 1000, NULL, 0, 1)")
             old.execSQL("INSERT INTO feelings (id, dream_id, phase, name, position, created_at, changed_at, revision, pending) VALUES ('f', 'd', 'During', 'spokój', 0, 1000, 1000, 0, 1)")
+            old.execSQL("INSERT INTO elements (id, kind, name, created_at, changed_at, revision, pending) VALUES ('e', 'Symbol', 'las', 1000, 1000, 0, 1)")
             if (version >= 2) old.execSQL("INSERT INTO sync VALUES (0, 'ola', 42)")
             old.version = version
         }
@@ -299,5 +376,6 @@ class StoreTest {
         assertEquals("Idę przez las.", journal.dream("d")!!.original)
         assertEquals("spokój", journal.feelingsOf("d", Phase.During).single().name)
         assertTrue(journal.proposals.byDream.isEmpty())
+        assertEquals("las" to false, journal.element("e")!!.run { name to proposed })
     }
 }

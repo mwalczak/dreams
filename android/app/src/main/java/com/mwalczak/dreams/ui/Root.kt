@@ -37,6 +37,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.mwalczak.dreams.data.EntryKind
 import com.mwalczak.dreams.data.JournalStore
+import com.mwalczak.dreams.data.ProposalSort
 import com.mwalczak.dreams.data.Settings
 import com.mwalczak.dreams.data.Sync
 import com.mwalczak.dreams.inbox.InboxNotice
@@ -60,7 +61,6 @@ import kotlinx.serialization.Serializable
 @Serializable data class ModuleRoute(val module: Module)
 @Serializable object SettingsRoute
 @Serializable data class MonthRoute(val month: String)
-@Serializable data class HistoryRoute(val id: String)
 @Serializable object RitualsRoute
 @Serializable data class RitualRoute(val id: String)
 /** A new one, or changing the one with [id]; the same below. */
@@ -72,7 +72,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class InsightRoute(val id: String)
 @Serializable data class InsightFormRoute(val id: String? = null)
 @Serializable object ChatsRoute
-@Serializable object InboxRoute
+/** With only proposals of this [sort] at first, or all. */
+@Serializable data class InboxRoute(val sort: String? = null)
 
 private class Tab(val route: Any, val type: KClass<*>, val label: String, val icon: ImageVector)
 
@@ -130,9 +131,9 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, 
         fun openMonth(month: YearMonth) = nav.navigate(MonthRoute(month.toString()))
         fun openElement(id: String) = nav.navigate(ElementRoute(id))
         NavHost(nav, TodayRoute, Modifier.padding(inner).consumeWindowInsets(inner)) {
-            composable<TodayRoute> { TodayScreen(all, store, counts, { nav.navigate(InboxRoute) }, { nav.navigate(DreamFormRoute(kind = it)) }, ::open) }
+            composable<TodayRoute> { TodayScreen(all, store, counts, { nav.navigate(InboxRoute()) }, { nav.navigate(DreamFormRoute(kind = it)) }, ::open) }
             composable<JournalRoute> { JournalScreen(all, { nav.navigate(DreamFormRoute(day = it?.toString())) }, ::openMonth, ::open) }
-            composable<AtlasRoute> { AtlasScreen(all, { nav.navigate(ElementRoute(it)) }, { nav.navigate(EmotionRoute(it)) }, ::open) }
+            composable<AtlasRoute> { AtlasScreen(all, store, { nav.navigate(InboxRoute(ProposalSort.Atlas.name)) }, { nav.navigate(ElementRoute(it)) }, { nav.navigate(EmotionRoute(it)) }, ::open) }
             composable<MeRoute> { MeScreen({
                 nav.navigate(when (it) { Module.Intentions -> RitualsRoute; Module.Synchronicities -> SynchronicitiesRoute; Module.Insights -> InsightsRoute; else -> ModuleRoute(it) })
             }, { nav.navigate(SettingsRoute) }) }
@@ -167,7 +168,6 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, 
                 val old = here.toRoute<InsightFormRoute>().id
                 InsightForm(old, all, store, nav::popBackStack) { nav.popBackStack(); if (old == null) openInsight(it) }
             }
-            composable<HistoryRoute> { HistoryScreen(it.toRoute<HistoryRoute>().id, all, store, nav::popBackStack, ::open, ::openRitual, ::openSynchronicity) }
             composable<DreamFormRoute> { here ->
                 val route = here.toRoute<DreamFormRoute>()
                 DreamForm(route, all, store, nav::popBackStack) { id ->
@@ -177,18 +177,18 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, 
             }
             composable<ElementRoute> {
                 val id = it.toRoute<ElementRoute>().id
-                ElementScreen(id, all, store, nav::popBackStack, { nav.navigate(HistoryRoute(id)) }, ::open)
+                ElementScreen(id, all, store, nav::popBackStack, ::open, ::openElement, ::openRitual, ::openSynchronicity, ::openInsight)
             }
             composable<EmotionRoute> { EmotionScreen(it.toRoute<EmotionRoute>().name, all, nav::popBackStack, ::open) }
             composable<ModuleRoute> { ModuleScreen(it.toRoute<ModuleRoute>().module, nav::popBackStack) }
             composable<SettingsRoute> { SettingsScreen(settings, sync, updater, news, updateNotice, inboxNotice, { nav.navigate(ChatsRoute) }, nav::popBackStack) }
             composable<ChatsRoute> { ChatsScreen(sync, nav::popBackStack) }
-            composable<InboxRoute> { InboxScreen(all, store, sync, inboxNotice, nav::popBackStack, ::open, ::openInsight, { nav.navigate(InsightFormRoute(it)) }, ::openMonth) }
+            composable<InboxRoute> { here -> InboxScreen(here.toRoute<InboxRoute>().sort?.let(ProposalSort::valueOf), all, store, sync, inboxNotice, nav::popBackStack, ::open, ::openInsight, { nav.navigate(InsightFormRoute(it)) }, ::openMonth, ::openElement) }
         }
         LaunchedEffect(openInbox) {
             if (openInbox) {
                 // What was open, maybe half written, stays under it.
-                nav.navigate(InboxRoute) { launchSingleTop = true }
+                nav.navigate(InboxRoute()) { launchSingleTop = true }
                 onInboxOpened()
             }
         }

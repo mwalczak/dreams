@@ -24,6 +24,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.mwalczak.dreams.data.Dream
 import com.mwalczak.dreams.data.DreamLink
+import com.mwalczak.dreams.data.Element
+import com.mwalczak.dreams.data.ElementLink
 import com.mwalczak.dreams.data.Feeling
 import com.mwalczak.dreams.data.Insight
 import com.mwalczak.dreams.data.Journal
@@ -66,7 +68,15 @@ class Worded(val what: String, val text: String, val about: String? = null, val 
 
 /** The same words on a dream, in an insight and in the inbox. */
 fun worded(record: Record, journal: Journal): Worded = when (record) {
-    is Note -> {
+    is Note -> if (record.elementId != null) {
+        val name = journal.anyElement(record.elementId)?.name.orEmpty()
+        when (record.kind) {
+            NoteKind.Interpretation -> Worded("Hipoteza: $name", record.text, "To przypuszczenie agenta, a nie Twoje słowa.")
+            NoteKind.Association -> Worded("Skojarzenie: $name", record.text, "Spisane z Twojej wypowiedzi.")
+            NoteKind.Motto -> Worded("Zdanie przewodnie: $name", record.text, "Spisane z Twojej wypowiedzi.")
+            else -> Worded("Znaczenie: $name", record.text, "Spisane z Twojej wypowiedzi. Wcześniejsze znaczenia zostaną.")
+        }
+    } else {
         val (what, about) = when (record.kind) {
             NoteKind.Title -> "Tytuł" to record.dreamId?.let(journal::dream)?.title?.let { "Zastąpi obecny: $it" }
             NoteKind.Edited -> "Wersja poprawiona" to "Oryginał zostanie bez zmian."
@@ -74,13 +84,15 @@ fun worded(record: Record, journal: Journal): Worded = when (record) {
             NoteKind.Association -> "Skojarzenie" to "Spisane z Twojej wypowiedzi."
             NoteKind.Reflection -> "Refleksja" to "Spisana z Twojej wypowiedzi."
             NoteKind.Summary -> "Podsumowanie miesiąca" to null
-            NoteKind.Meaning, NoteKind.Observation, NoteKind.Sighting, NoteKind.Alternative -> "Notatka" to null
+            NoteKind.Meaning, NoteKind.Observation, NoteKind.Sighting, NoteKind.Alternative, NoteKind.Motto -> "Notatka" to null
         }
         Worded(what, record.text, about)
     }
     is Feeling -> Worded("Emocja: ${record.phase.label.lowercase()}", record.worded, editable = record.name)
-    is Occurrence -> (journal.proposals.elements.find { it.id == record.elementId } ?: journal.element(record.elementId)).let { Worded(it?.kind?.label.orEmpty(), it?.name.orEmpty()) }
+    is Occurrence -> journal.anyElement(record.elementId).let { Worded(it?.kind?.label.orEmpty(), it?.name.orEmpty()) }
     is DreamLink -> Worded(journal.dream(record.otherId).let { "Powiązanie ze snem: " + if (it == null) "" else "${journal.nameOf(it)}, ${it.day.long()}" }, record.why.orEmpty())
+    is Element -> Worded("Nowe hasło: ${record.kind.label.lowercase()}", record.name, "Jego znaczenie, skojarzenia i powiązania zatwierdzasz osobno. Jeśli je odrzucisz, znikną razem z nim.")
+    is ElementLink -> Worded("Powiązanie: ${journal.anyElement(record.elementId)?.name.orEmpty()} i ${journal.anyElement(record.otherId)?.name.orEmpty()}", record.why.orEmpty())
     is Insight -> Worded(
         "Wewnętrzne odkrycie", record.text,
         listOfNotNull(
@@ -91,16 +103,16 @@ fun worded(record: Record, journal: Journal): Worded = when (record) {
     else -> Worded("", "")
 }
 
-/** [onAccept] gets the user's text when they changed the agent's. */
+/** [onAccept] gets the user's text when they changed the agent's. [entry] is an entry of the atlas that waits itself. */
 @Composable
-fun ProposalList(proposals: Proposals, journal: Journal, onAccept: (id: String, edited: String?) -> Unit, onReject: (Set<String>) -> Unit) = Raised("Propozycje agenta AI") {
+fun ProposalList(proposals: Proposals, journal: Journal, entry: Element? = null, onAccept: (id: String, edited: String?) -> Unit, onReject: (Set<String>) -> Unit) = Raised("Propozycje agenta AI") {
     Quiet("Nic nie trafi do Twojego dziennika, dopóki tego nie zaakceptujesz. Każdą propozycję możesz najpierw zmienić.")
-    val all = proposals.notes.sortedBy { ORDER.indexOf(it.kind) } + proposals.feelings + proposals.occurrences.filter { seen -> (proposals.elements + journal.elements).any { it.id == seen.elementId } } +
-        proposals.links.filter { journal.dream(it.otherId) != null }
+    val all = listOfNotNull(entry) + proposals.notes.sortedBy { ORDER.indexOf(it.kind) } + proposals.feelings + proposals.occurrences.filter { seen -> (proposals.elements + journal.elements).any { it.id == seen.elementId } } +
+        proposals.links.filter { journal.dream(it.otherId) != null } + proposals.elementLinks
     all.forEach { one -> key(one.id) { Proposal(worded(one, journal), { onAccept(one.id, it) }) { onReject(setOf(one.id)) } } }
 }
 
-private val ORDER = listOf(NoteKind.Title, NoteKind.Edited, NoteKind.Association, NoteKind.Interpretation, NoteKind.Reflection)
+private val ORDER = listOf(NoteKind.Title, NoteKind.Edited, NoteKind.Meaning, NoteKind.Motto, NoteKind.Association, NoteKind.Interpretation, NoteKind.Reflection)
 
 @Composable
 private fun Proposal(it: Worded, onAccept: (edited: String?) -> Unit, onReject: () -> Unit) = Column {

@@ -45,7 +45,7 @@ Znane ograniczenie: ten sam symbol dodany osobno na dwóch telefonach przed wymi
 
 ### Starsza aplikacja i nowe rodzaje rekordów
 
-Telefon przerywa wymianę na rekordzie, którego nie zna. Dlatego mówi, co umie przeczytać (`format=3`; 2 to wszystko oprócz odkryć), a starszemu serwer nie wysyła
+Telefon przerywa wymianę na rekordzie, którego nie zna. Dlatego mówi, co umie przeczytać (`format=4`; 3 nie zna motywów, zdań przewodnich i powiązań haseł, a 2 także odkryć), a starszemu serwer nie wysyła
 nowości. Po aktualizacji migracja bazy zeruje `cursor` i telefon czyta wszystko jeszcze raz. Następny nowy rodzaj rekordu
 potrzebuje tego samego: wyższego `format`, warunku w `routes/sync.rs` i wyzerowania `cursor`.
 
@@ -72,7 +72,7 @@ zapytaniu, więc usunięcie z niej kończy też trwające sesje i dostęp czató
 ChatGPT i Claude łączą się przez MCP ([mcp.md](mcp.md)). Kluczy dla agentów nie ma od 31.12.2026: zastąpiło je to połączenie.
 
 Czat może tylko czytać dziennik i dodawać propozycje: tytuł, wersję poprawioną, skojarzenie i refleksję z wypowiedzi użytkowniczki,
-interpretację (nową albo archiwalną), emocję, symbol, powiązanie snów, podsumowanie miesiąca, wewnętrzne odkrycie albo cały nowy sen. Każdą można
+interpretację (nową albo archiwalną), emocję, symbol, powiązanie snów, podsumowanie miesiąca, wewnętrzne odkrycie, hasło Atlasu albo cały nowy sen. Każdą można
 zaakceptować, zmienić przed akceptacją albo odrzucić, przy śnie albo zbiorczo w *Dziś → Do akceptacji*; oryginału snu zmienić się nie da. Propozycja nie
 liczy się w atlasie ani wyszukiwaniu, dopóki nie zostanie przyjęta.
 

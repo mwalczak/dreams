@@ -325,13 +325,16 @@ fn tools() -> Vec<Tool> {
     let one_of = |words: &[&str], about: &str| json!({ "type": "string", "enum": words, "description": about });
     let whole = |from: i64, to: i64, about: &str| json!({ "type": "integer", "minimum": from, "maximum": to, "description": about });
     let intensity = one_of(&["light", "clear", "strong"], "Leave it out when nobody said");
-    let element_kind = one_of(&["symbol", "person", "place", "archetype"], "What it is");
+    let element_kind = one_of(
+        &["symbol", "person", "place", "archetype", "motif"],
+        "What it is. A `motif` is a situation or a theme that comes back under different forms, such as being late; a `symbol` is a thing or an image, such as water",
+    );
     vec![
         tool(
             "journal_overview",
             "Przegląd dziennika",
             Does::Read,
-            "How many dreams there are and from when, which symbols, people, places, archetypes and emotions come back in them and in how many dreams, what symbols mean to the user, and how many insights, rituals and synchronicities there are. A good first step.",
+            "How many dreams there are and from when, which symbols, people, places, archetypes, motifs and emotions come back in them and in how many dreams, what the user wrote about each in their dictionary (`meaning`, the latest last, `associations`, `motto`, `related`), which hypotheses of a chat they let in (`hypotheses`, not their words), and how many insights, rituals and synchronicities there are. A good first step.",
             json!({}),
             json!([]),
         ),
@@ -342,7 +345,7 @@ fn tools() -> Vec<Tool> {
             "Finds dreams, the newest first, with the beginning of each. Without any field it lists all. Read whole texts with read_dreams.",
             json!({
                 "query": text("Words that all have to be in the dream's title, text, notes, symbols or emotions. Parts of words match and Polish marks don't matter, so give the stem without its ending: `rzek` finds rzeka, rzekę and rzeki"),
-                "element": text("The whole name of a symbol, person, place or archetype, from journal_overview"),
+                "element": text("The whole name of a symbol, person, place, archetype or motif, from journal_overview"),
                 "feeling": text("The whole name of an emotion, from journal_overview"),
                 "from": day("The first day, YYYY-MM-DD"),
                 "to": day("The last day, YYYY-MM-DD"),
@@ -379,7 +382,7 @@ fn tools() -> Vec<Tool> {
             "propose_additions",
             "Zaproponuj dodatki do snów",
             Does::Propose,
-            "Proposes additions to dreams that are in the journal: a title, a tidied version of the text, an association or a reflection that the user said, an interpretation, an emotion, a symbol, person, place or archetype, or a connection with another dream; also a summary of a month, and an insight of the user (Ja → Wewnętrzne odkrycia). They wait in the app, in Dziś → Do akceptacji, for the user's decision; the original stays. Show the user first and wait for their yes. All are saved or, on a mistake, none.",
+            "Proposes additions to dreams that are in the journal: a title, a tidied version of the text, an association or a reflection that the user said, an interpretation, an emotion, a symbol, person, place, archetype or motif, or a connection with another dream; also a summary of a month, an insight of the user (Ja → Wewnętrzne odkrycia), and an entry of their own dictionary of symbols and motifs (Atlas). They wait in the app, in Dziś → Do akceptacji, for the user's decision; the original stays. Show the user first and wait for their yes. All are saved or, on a mistake, none.",
             json!({ "proposals": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "oneOf": [
                 {
                     "type": "object", "required": ["dream_id", "type", "text"],
@@ -452,6 +455,27 @@ fn tools() -> Vec<Tool> {
                         "type": { "const": "element" },
                         "kind": element_kind,
                         "name": text("Use the name from journal_overview when it is there"),
+                    },
+                },
+                {
+                    "type": "object", "required": ["type", "kind", "name"],
+                    "properties": {
+                        "type": { "const": "atlas_entry" },
+                        "kind": element_kind,
+                        "name": text("In Polish. From journal_overview when it is there, and then this adds to that entry; otherwise it is a new one"),
+                        "meaning": text("What it means to the user now: their own words from this conversation, never yours. The earlier meanings stay"),
+                        "associations": { "type": "array", "items": { "type": "string" }, "maxItems": 20, "description": "What it reminds the user of, each on its own; also only their words" },
+                        "motto": text("One sentence of the user's that says what it is for them"),
+                        "hypothesis": text("Yours, if the user wants one: worded as a hypothesis, in Polish. It is shown apart from their words"),
+                        "related": { "type": "array", "maxItems": 20, "description": "Other entries it belongs with", "items": {
+                            "type": "object", "required": ["kind", "name", "why"],
+                            "properties": {
+                                "kind": element_kind,
+                                "name": text("Use the name from journal_overview when it is there"),
+                                "why": text("What connects them, in Polish, in one sentence; the user sees it"),
+                            },
+                        } },
+                        "dream_ids": { "type": "array", "items": { "type": "string", "format": "uuid" }, "maxItems": 100, "description": "Dreams it is in, from search_dreams. Only where the text or the user says so" },
                     },
                 },
             ] } } }),

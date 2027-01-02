@@ -111,7 +111,6 @@ class Tieable(val id: String, val name: String, val about: String)
 
 @Composable
 fun TiePicker(title: String, all: List<Tieable>, chosen: Set<String>, onChange: (Set<String>) -> Unit) {
-    var picking by rememberSaveable { mutableStateOf(false) }
     Column {
         Wrapped {
             all.filter { it.id in chosen }.forEach { one ->
@@ -121,8 +120,15 @@ fun TiePicker(title: String, all: List<Tieable>, chosen: Set<String>, onChange: 
                 )
             }
         }
-        if (all.isEmpty()) Quiet("Nie ma jeszcze czego wybrać.") else TextLink(title) { picking = true }
+        if (all.isEmpty()) Quiet("Nie ma jeszcze czego wybrać.") else Choosing(title, all, chosen, onChange)
     }
+}
+
+/** A link to a list on which to choose. */
+@Composable
+fun Choosing(title: String, all: List<Tieable>, chosen: Set<String>, onChange: (Set<String>) -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    TextLink(title) { picking = true }
     if (picking) Sheet(title, { picking = false }) {
         Column {
             all.forEach { one ->

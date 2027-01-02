@@ -46,7 +46,8 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
 | `notes` | Datowane teksty: wersja poprawiona, skojarzenie, interpretacja (z pochodzeniem), refleksja, znaczenie symbolu i jego spotkanie na jawie, podsumowanie miesiąca, późniejsza obserwacja, inne wyjaśnienie |
 | `feelings` | Emocje nazwane przez użytkowniczkę, z fazą (we śnie, po przebudzeniu, na jawie) i opcjonalnym natężeniem |
 | `check_ins` | Samopoczucie w ciągu dnia |
-| `elements`, `occurrences` | Symbole, osoby, miejsca i archetypy oraz ich wystąpienia w snach |
+| `elements`, `occurrences` | Hasła Atlasu: symbole, motywy (powracające sytuacje), osoby, miejsca i archetypy, oraz ich wystąpienia w snach. Znaczenia, skojarzenia, zdania przewodnie i hipotezy agenta są w `notes` (`element_id`) |
+| `element_links` | Powiązane hasła Atlasu i to, co je łączy |
 | `links` | Powiązane sny i to, co je łączy |
 | `rituals`, `synchronicities` | Rytuały (zaproponowane, zaplanowane, wykonane) i synchroniczności z dwiema datami. Ich notatki i emocje są w `notes` i `feelings` (`about_id`) |
 | `insights` | Wewnętrzne odkrycia: słowa użytkowniczki, kontekst i dzień, także sprzed lat albo nieznany. Interpretacja agenta jest osobno, w `notes` |
@@ -54,7 +55,7 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
 | `photos`, `photo_contents` | Zdjęcia rytuałów: rekord i osobno sam plik, zmniejszony do 900 KB i bez danych o miejscu |
 | `sync`, `conflicts` | Czyj to dziennik i dokąd go pobrano; wersje snów czekające na wybór |
 
-`proposed` w `notes`, `feelings`, `occurrences`, `links` i `insights` oznacza propozycję agenta, która czeka na decyzję. Tabele importu (`Source`,
+`proposed` w `notes`, `feelings`, `occurrences`, `links`, `insights`, `elements` i `element_links` oznacza propozycję agenta, która czeka na decyzję. Tabele importu (`Source`,
 `RawNote`) dojdą z importem.
 
 ## Decyzje
@@ -74,6 +75,9 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
   Listę zmian nowego wydania aplikacja czyta z jego `changelog.json` na GitHubie jeszcze przed instalacją. *Później* ukrywa
   propozycję do następnego wydania; w *Ustawienia → O aplikacji* jest zawsze.
 - **Powiązania z podaniem powodu.** Podobne sny pokazują, co mają wspólnego; aplikacja nie ocenia, co to znaczy.
+- **Słownik oddziela słowa użytkowniczki od hipotez.** Karta hasła ma osobno znaczenie, skojarzenia i zdanie przewodnie, a osobno hipotezy
+  agenta. Każda część propozycji czeka na własną decyzję. Akceptacja czegokolwiek o nowym haśle wpuszcza też hasło, a jego odrzucenie
+  usuwa wszystko, co o nim zaproponowano. Nowe znaczenie nie zastępuje starego: wcześniejsze zostają w historii.
 - **Jedno miejsce na propozycje.** „Do akceptacji” zbiera propozycje z dziennika i całe sny, które czekają na serwerze. Te drugie
   są tylko w pamięci aplikacji. Zbiorcza decyzja dotyczy zaznaczonych i widocznych, a zbiorcze odrzucenie zawsze pyta.
 - **Powiadomienie o propozycjach jest wyłączone, dopóki ktoś go nie włączy.** Bez usługi push: zamknięta aplikacja co pół godziny sama

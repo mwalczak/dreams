@@ -246,7 +246,7 @@ impl EntryFeeling {
 
 impl EntryElement {
     fn body(&self) -> Body {
-        Body::Element(Element { kind: self.kind, name: self.name.clone() })
+        Body::Element(Element { kind: self.kind, name: self.name.clone(), proposed: false })
     }
 }
 

@@ -63,7 +63,7 @@ fun DreamScreen(
             Column(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(APART)) {
                 Heading(dream)
                 journal.conflicts[id]?.let { other -> TwoVersions(dream, other) { mine -> scope.launch { store.settle(id, mine) } } }
-                if (id in journal.proposals.byDream) ProposalList(journal.proposals.of(id), journal, { one, edited -> scope.launch { store.accept(setOf(one), if (edited == null) emptyMap() else mapOf(one to edited)) } }, { scope.launch { store.reject(it) } })
+                if (id in journal.proposals.byDream) ProposalList(journal.proposals.of(id), journal, onAccept = { one, edited -> scope.launch { store.accept(setOf(one), if (edited == null) emptyMap() else mapOf(one to edited)) } }, onReject = { scope.launch { store.reject(it) } })
                 if (dream.kind == EntryKind.NotRemembered) {
                     Text("Tej nocy sen się nie zachował.", style = DreamText)
                 } else {
@@ -184,7 +184,7 @@ private fun Notes(title: String, notes: List<Note>, empty: String, add: String, 
 @Composable
 fun NoteText(note: Note) = Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
     Text(note.text, style = MaterialTheme.typography.bodyLarge)
-    val origin = if (note.origin == Origin.Agent && note.kind in listOf(NoteKind.Association, NoteKind.Reflection)) "Spisane przez agenta" else note.origin?.label
+    val origin = if (note.origin == Origin.Agent && note.kind in listOf(NoteKind.Association, NoteKind.Reflection, NoteKind.Meaning, NoteKind.Motto)) "Spisane przez agenta" else note.origin?.label
     Text(listOfNotNull(origin, note.day.long()).joinToString(" · "), color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
 }
 

@@ -27,7 +27,8 @@ data class WireRecord(
 @Serializable private class NoteBody(val kind: String, val dreamId: String?, val elementId: String?, val origin: String?, val day: String, val text: String, val proposed: Boolean = false, val aboutId: String? = null)
 @Serializable private class FeelingBody(val dreamId: String?, val checkInId: String?, val phase: String, val name: String, val intensity: String?, val position: Int, val proposed: Boolean = false, val aboutId: String? = null)
 @Serializable private class CheckInBody(val day: String, val mood: String?)
-@Serializable private class ElementBody(val kind: String, val name: String)
+@Serializable private class ElementBody(val kind: String, val name: String, val proposed: Boolean = false)
+@Serializable private class ElementLinkBody(val elementId: String, val otherId: String, val why: String? = null, val proposed: Boolean = false)
 @Serializable private class OccurrenceBody(val dreamId: String, val elementId: String, val proposed: Boolean)
 @Serializable private class LinkBody(val dreamId: String, val otherId: String, val why: String? = null, val proposed: Boolean = false)
 @Serializable private class RitualBody(val name: String, val about: String, val intention: String, val status: String, val prepared: String?, val performed: String?)
@@ -48,7 +49,8 @@ fun Record.toWire(): WireRecord {
         is Note -> "note" to wire.encodeToJsonElement(NoteBody(this.kind.word, dreamId, elementId, origin?.word, day.toString(), text, proposed, aboutId))
         is Feeling -> "feeling" to wire.encodeToJsonElement(FeelingBody(dreamId, checkInId, phase.word, name, intensity?.word, position, proposed, aboutId))
         is CheckIn -> "check_in" to wire.encodeToJsonElement(CheckInBody(day.toString(), mood?.word))
-        is Element -> "element" to wire.encodeToJsonElement(ElementBody(this.kind.word, name))
+        is Element -> "element" to wire.encodeToJsonElement(ElementBody(this.kind.word, name, proposed))
+        is ElementLink -> "element_link" to wire.encodeToJsonElement(ElementLinkBody(elementId, otherId, why, proposed))
         is Occurrence -> "occurrence" to wire.encodeToJsonElement(OccurrenceBody(dreamId, elementId, proposed))
         is DreamLink -> "link" to wire.encodeToJsonElement(LinkBody(dreamId, otherId, why, proposed))
         is Ritual -> "ritual" to wire.encodeToJsonElement(RitualBody(name, about, intention, status.word, prepared?.toString(), performed?.toString()))
@@ -69,7 +71,8 @@ fun WireRecord.toRecord(): Record? {
         "note" -> wire.decodeFromJsonElement<NoteBody>(body).run { Note(id, named(kind), dreamId, elementId, origin?.let { named<Origin>(it) }, LocalDate.parse(day), text, stamp, proposed, aboutId) }
         "feeling" -> wire.decodeFromJsonElement<FeelingBody>(body).run { Feeling(id, dreamId, checkInId, named(phase), name, intensity?.let { named<Intensity>(it) }, position, stamp, proposed, aboutId) }
         "check_in" -> wire.decodeFromJsonElement<CheckInBody>(body).run { CheckIn(id, LocalDate.parse(day), mood?.let { named<Mood>(it) }, stamp) }
-        "element" -> wire.decodeFromJsonElement<ElementBody>(body).run { Element(id, named(kind), name, stamp) }
+        "element" -> wire.decodeFromJsonElement<ElementBody>(body).run { Element(id, named(kind), name, stamp, proposed) }
+        "element_link" -> wire.decodeFromJsonElement<ElementLinkBody>(body).run { ElementLink(id, elementId, otherId, stamp, why, proposed) }
         "occurrence" -> wire.decodeFromJsonElement<OccurrenceBody>(body).run { Occurrence(id, dreamId, elementId, stamp, proposed) }
         "link" -> wire.decodeFromJsonElement<LinkBody>(body).run { DreamLink(id, dreamId, otherId, stamp, why, proposed) }
         "ritual" -> wire.decodeFromJsonElement<RitualBody>(body).run { Ritual(id, name, about, intention, named(status), prepared?.let(LocalDate::parse), performed?.let(LocalDate::parse), stamp) }

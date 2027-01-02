@@ -35,6 +35,7 @@ import androidx.core.view.drawToBitmap
 import com.mwalczak.dreams.data.Dream
 import com.mwalczak.dreams.data.DreamLink
 import com.mwalczak.dreams.data.Element
+import com.mwalczak.dreams.data.ElementLink
 import com.mwalczak.dreams.data.ElementKind
 import com.mwalczak.dreams.data.EntryKind
 import com.mwalczak.dreams.data.Everything
@@ -481,11 +482,12 @@ class ScreensTest {
         picture("31-rytual")
 
         screen.onNode(hasText("woda") and hasClickAction()).performScrollTo().performClick()
-        await("Historia symbolu")
+        await("Znaczenie dla mnie")
         picture("32-symbol")
-        touch("Historia symbolu")
-        await("Zapisz spotkanie na jawie")
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Zapisz spotkanie na jawie"))
+        screen.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp() }
         picture("33-historia-symbolu")
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Zapisz spotkanie na jawie"))
         touch("Zapisz spotkanie na jawie")
         await("Gdzie i jak się pojawia?")
         screen.onAllNodes(hasSetTextAction()).onLast().performTextInput("Fontanna w parku")
@@ -493,6 +495,60 @@ class ScreensTest {
         screen.waitUntil(10_000) { store.journal.value!!.notes.any { it.text == "Fontanna w parku" } }
         screen.waitForIdle()
         screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Fontanna w parku"))
+    }
+
+    @Test
+    fun `the atlas is the user's own dictionary, and an agent's ideas wait beside it`() {
+        await("Zapisz sen")
+        val journal = store.journal.value!!
+        val water = journal.elements.single { it.name == "woda" }
+        fun note(id: String, element: String, kind: NoteKind, text: String) = Note(id, kind, elementId = element, origin = Origin.Agent, day = LocalDate.now(), text = text, stamp = Stamp(Instant.now()), proposed = true)
+        TestDreamsApp.insert(screen.activity, Everything(
+            elements = listOf(Element("m", ElementKind.Motif, "spóźnianie się", Stamp(Instant.now()), proposed = true)),
+            notes = listOf(note("m1", "m", NoteKind.Meaning, "Boję się, że kogoś zawiodę."), note("m2", "m", NoteKind.Interpretation, "Może chodzi o cudze tempo."), note("w1", water.id, NoteKind.Interpretation, "Może woda to uczucia, które się uspokajają.")),
+            occurrences = listOf(Occurrence("o", journal.dreams.single { it.title == "Spóźniony pociąg" }.id, "m", Stamp(Instant.now()), proposed = true)),
+            elementLinks = listOf(ElementLink("l", "m", water.id, Stamp(Instant.now()), "Obie mnie niosą.", proposed = true)),
+        ))
+        tab("Atlas")
+        await("Propozycje do słownika")
+        touch("Motywy")
+        await("ukryte przejście")
+        picture("50-motywy")
+        screen.onNodeWithText("spóźnianie się").assertDoesNotExist()
+        touch("Propozycje do słownika")
+        await("Słownik Atlasu (5)")
+        picture("51-slownik-do-akceptacji")
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Akceptuj: Nowe hasło: motyw, spóźnianie się"))
+        screen.onAllNodes(hasText("Hasło: spóźnianie się") and hasClickAction()).onFirst().performScrollTo().performClick()
+        await("To hasło czeka na Twoją decyzję.")
+        picture("52-haslo-czeka")
+        for (one in listOf("Znaczenie: spóźnianie się, Boję się", "Hipoteza: spóźnianie się, Może", "Motyw, spóźnianie się", "Powiązanie: spóźnianie się i woda")) {
+            screen.onNode(hasContentDescription("Akceptuj: $one", substring = true)).performScrollTo().performClick()
+            screen.waitUntil(10_000) { screen.onAllNodes(hasContentDescription("Akceptuj: $one", substring = true)).fetchSemanticsNodes().isEmpty() }
+        }
+        await("Hipotezy agenta")
+        picture("53-motyw")
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Spóźniony pociąg"))
+        picture("54-motyw-historia")
+        screen.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
+        screen.onNode(hasText("woda") and hasClickAction()).performScrollTo().performClick()
+        await("Woda mnie niesie")
+        await("Może woda to uczucia")
+        picture("55-symbol-karta")
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Pokaż interpretacje (2)"))
+        touch("Pokaż interpretacje (2)")
+        await("To tylko trop, nie wyjaśnienie.")
+        picture("56-historia-z-interpretacja")
+        repeat(3) { screen.activity.runOnUiThread { screen.activity.onBackPressedDispatcher.onBackPressed() }; screen.waitForIdle() }
+
+        touch("Dodaj hasło")
+        await("Co to znaczy dla Ciebie?")
+        screen.onNode(hasText("Nazwa") and hasSetTextAction()).performTextInput("lot nad miastem")
+        screen.onNode(hasText("Co to znaczy dla Ciebie?") and hasSetTextAction()).performTextInput("Lekkość.")
+        picture("57-nowe-haslo", "Nowe hasło")
+        screen.onNodeWithText("Zapisz").performScrollTo().performClick()
+        await("Dodaj zdanie przewodnie")
+        assertEquals(ElementKind.Motif, store.journal.value!!.elements.single { it.name == "lot nad miastem" }.kind)
     }
 
     @Test

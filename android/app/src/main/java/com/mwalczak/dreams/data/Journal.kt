@@ -26,6 +26,7 @@ data class Journal(
     /** The ids of those whose content is on this phone. */
     val photosHere: Set<String> = emptySet(),
     val insights: List<Insight> = emptyList(),
+    val elementLinks: List<ElementLink> = emptyList(),
 ) {
     /** The newest first; those of one day in the order they were written, the last one first. */
     val chronicle: List<Dream> = dreams.sortedWith(compareByDescending<Dream> { it.day }.thenByDescending { it.stamp.createdAt })
@@ -37,6 +38,8 @@ data class Journal(
 
     fun dream(id: String) = byId[id]
     fun element(id: String) = elementById[id]
+    /** Also one that only waits for the user's decision. */
+    fun anyElement(id: String) = element(id) ?: proposals.elements.find { it.id == id }
     fun on(day: LocalDate) = chronicle.filter { it.day == day }
 
     /** The last dream that has something to read. */
@@ -60,6 +63,17 @@ data class Journal(
 
     /** The newest first, as meanings change. */
     fun meaningsOf(elementId: String) = notes.filter { it.kind == NoteKind.Meaning && it.elementId == elementId }.sortedByDescending { it.stamp.createdAt }
+    /** In the user's own words, the oldest first; the same below. */
+    fun associationsOf(elementId: String) = notes.filter { it.kind == NoteKind.Association && it.elementId == elementId }.sortedBy { it.stamp.createdAt }
+    /** One sentence that says what it is for the user: the last one counts. */
+    fun mottosOf(elementId: String) = notes.filter { it.kind == NoteKind.Motto && it.elementId == elementId }.sortedBy { it.stamp.createdAt }
+    /** The agent's, which the user let in. */
+    fun hypothesesOf(elementId: String) = notes.filter { it.kind == NoteKind.Interpretation && it.elementId == elementId }.sortedBy { it.stamp.createdAt }
+    /** What the user connected it with, each with the connection. */
+    fun relatedTo(elementId: String): List<Pair<Element, ElementLink>> = elementLinks.mapNotNull { link ->
+        val other = when (elementId) { link.elementId -> link.otherId; link.otherId -> link.elementId; else -> return@mapNotNull null }
+        element(other)?.let { it to link }
+    }.sortedWith(compareBy({ it.first.kind }, { it.first.name }))
     /** When the symbol was met in waking life. */
     fun sightingsOf(elementId: String) = notes.filter { it.kind == NoteKind.Sighting && it.elementId == elementId }
 
@@ -87,7 +101,8 @@ data class Journal(
     fun historyOf(elementId: String): List<Moment> = (
         dreamsWith(elementId).map { Moment.InDream(it) } + ritualsWith(elementId).map { Moment.InRitual(it) } +
             synchronicitiesWith(elementId).map { Moment.InSynchronicity(it) } + sightingsOf(elementId).map { Moment.Awake(it) } +
-            meaningsOf(elementId).sortedWith(compareBy({ it.day }, { it.stamp.createdAt })).mapIndexed { i, it -> Moment.Meant(it, first = i == 0) }
+            meaningsOf(elementId).sortedWith(compareBy({ it.day }, { it.stamp.createdAt })).mapIndexed { i, it -> Moment.Meant(it, first = i == 0) } +
+            mottosOf(elementId).mapIndexed { i, it -> Moment.Meant(it, first = i == 0) }
         ).sortedWith(compareBy({ it.day }, { it.writtenAt }))
 
     fun dreamsWith(elementId: String): List<Dream> {
@@ -158,10 +173,17 @@ data class Proposals(
     val links: List<DreamLink> = emptyList(),
     /** What the agent makes of one is among [notes], and waits for a decision of its own. */
     val insights: List<Insight> = emptyList(),
+    val elementLinks: List<ElementLink> = emptyList(),
 ) {
     val byDream: Map<String, Int> = (notes.mapNotNull { it.dreamId } + feelings.mapNotNull { it.dreamId } + occurrences.map { it.dreamId } + links.map { it.dreamId }).groupingBy { it }.eachCount()
 
     fun of(dreamId: String) = Proposals(notes.filter { it.dreamId == dreamId }, feelings.filter { it.dreamId == dreamId }, occurrences.filter { it.dreamId == dreamId }, elements, links.filter { it.dreamId == dreamId })
+
+    /** All about an entry of the atlas, also where it was seen. */
+    fun ofElement(id: String) = Proposals(
+        notes.filter { it.elementId == id }, occurrences = occurrences.filter { it.elementId == id }, elements = elements,
+        elementLinks = elementLinks.filter { it.elementId == id || it.otherId == id },
+    )
 
     fun about(id: String) = Proposals(notes.filter { it.aboutId == id })
     /** Summaries by their months, the newest first. */
@@ -178,6 +200,7 @@ sealed class Moment(day: LocalDate?, stamp: Stamp) {
     class InRitual(val ritual: Ritual) : Moment(ritual.day, ritual.stamp)
     class InSynchronicity(val synchronicity: Synchronicity) : Moment(synchronicity.day, synchronicity.stamp)
     class Awake(val note: Note) : Moment(note.day, note.stamp)
+    /** Another meaning or motto. */
     class Meant(val note: Note, val first: Boolean) : Moment(note.day, note.stamp)
 }
 

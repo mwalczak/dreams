@@ -7,8 +7,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::records::{
-    Body, CheckIn, Dream, Element, ElementKind, EntryKind, Feeling, Insight, Intensity, Link, Mood, Note, NoteKind,
-    Origin, Phase, Record, Ritual, Synchronicity,
+    Body, CheckIn, Dream, Element, ElementKind, ElementLink, EntryKind, Feeling, Insight, Intensity, Link, Mood, Note,
+    NoteKind, Origin, Phase, Record, Ritual, Synchronicity,
 };
 
 /// The most dreams to read at once.
@@ -29,6 +29,7 @@ pub struct Journal {
     /// Which element is in which dream, and whether it is only proposed.
     occurrences: Vec<(Uuid, Uuid, bool)>,
     links: Vec<Link>,
+    element_links: Vec<ElementLink>,
     /// By their last day, the newest first, and those without a day at the end.
     entries: Vec<(Uuid, Entry)>,
     /// What an entry is connected with.
@@ -53,6 +54,7 @@ impl Journal {
                 // Only those the user has accepted.
                 Ok(Body::Link(link)) if link.proposed => {}
                 Ok(Body::Link(link)) => journal.links.push(link),
+                Ok(Body::ElementLink(link)) => journal.element_links.push(link),
                 Ok(Body::Insight(insight)) => journal.entries.push((id, Entry::Insight(insight))),
                 Ok(Body::Tie(tie)) => journal.ties.push((tie.about_id, tie.other_id)),
                 Ok(Body::Ritual(ritual)) => journal.entries.push((id, Entry::Ritual(ritual))),
@@ -119,6 +121,18 @@ impl Journal {
         })
     }
 
+    /// Elements that are in the journal only for a proposal, as in the app (`Everything.journal`).
+    fn waiting_elements(&self) -> HashSet<Uuid> {
+        let links = self.element_links.iter().filter(|l| !l.proposed).flat_map(|l| [l.element_id, l.other_id]);
+        let notes = self.notes.iter().filter(|n| !n.proposed).filter_map(|n| n.element_id);
+        let dreams = self.occurrences.iter().filter(|(_, _, proposed)| !proposed).map(|(_, element, _)| *element);
+        let own: HashSet<Uuid> =
+            dreams.chain(notes).chain(links).chain(self.ties.iter().map(|(_, other)| *other)).collect();
+        let proposed = self.elements.iter().filter(|(_, e)| e.proposed).map(|(id, _)| *id);
+        let seen = self.occurrences.iter().filter(|(_, _, proposed)| *proposed).map(|(_, element, _)| *element);
+        proposed.chain(seen).filter(|element| !own.contains(element)).collect()
+    }
+
     /// Without what only waits for the user's decision, as in the app.
     pub fn overview(&self) -> Overview<'_> {
         let mut days = self.dreams.iter().map(|(_, d)| d.day);
@@ -128,21 +142,38 @@ impl Journal {
                 in_dreams.entry(*element).or_default().insert(*dream);
             }
         }
+        let waiting = self.waiting_elements();
         let mut elements: Vec<ElementSeen> = self
             .elements
             .iter()
-            .map(|(id, element)| ElementSeen {
-                kind: element.kind,
-                name: &element.name,
-                dreams: in_dreams.get(id).map_or(0, HashSet::len),
-                meaning: self
-                    .notes
-                    .iter()
-                    .filter(|n| n.kind == NoteKind::Meaning && n.element_id == Some(*id) && !n.proposed)
-                    .map(|n| &*n.text)
-                    .collect(),
+            .filter(|(id, _)| !waiting.contains(id))
+            .map(|(id, element)| {
+                let notes = |kind| {
+                    self.notes
+                        .iter()
+                        .filter(move |n| n.kind == kind && n.element_id == Some(*id) && !n.proposed)
+                        .map(|n| &*n.text)
+                };
+                let related = self.element_links.iter().filter(|l| !l.proposed).filter_map(|link| {
+                    let other = match id {
+                        _ if link.element_id == *id => link.other_id,
+                        _ if link.other_id == *id => link.element_id,
+                        _ => return None,
+                    };
+                    let other = self.elements.get(&other)?;
+                    Some(RelatedSeen { kind: other.kind, name: &other.name, why: link.why.as_deref() })
+                });
+                ElementSeen {
+                    kind: element.kind,
+                    name: &element.name,
+                    dreams: in_dreams.get(id).map_or(0, HashSet::len),
+                    meaning: notes(NoteKind::Meaning).collect(),
+                    associations: notes(NoteKind::Association).collect(),
+                    motto: notes(NoteKind::Motto).next_back(),
+                    hypotheses: notes(NoteKind::Interpretation).collect(),
+                    related: related.collect(),
+                }
             })
-            .filter(|e| e.dreams > 0 || !e.meaning.is_empty())
             .collect();
         elements.sort_by_key(|e| (std::cmp::Reverse(e.dreams), e.name));
         let mut feelings: BTreeMap<&str, HashSet<Uuid>> = BTreeMap::new();
@@ -350,6 +381,24 @@ struct ElementSeen<'a> {
     dreams: usize,
     /// What it means to the user, in their words.
     meaning: Vec<&'a str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    associations: Vec<&'a str>,
+    /// One sentence of the user's that says it all, the latest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    motto: Option<&'a str>,
+    /// A chat's, which the user let in. Not their words.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    hypotheses: Vec<&'a str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    related: Vec<RelatedSeen<'a>>,
+}
+
+#[derive(Serialize)]
+struct RelatedSeen<'a> {
+    kind: ElementKind,
+    name: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    why: Option<&'a str>,
 }
 
 #[derive(Serialize)]

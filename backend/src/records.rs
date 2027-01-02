@@ -20,12 +20,12 @@ macro_rules! words {
 words! {
     EntryKind: Dream, NotRemembered;
     Recall: Clear, Fragment;
-    NoteKind: Edited, Association, Interpretation, Reflection, Meaning, Title, Summary, Observation, Sighting, Alternative;
+    NoteKind: Edited, Association, Interpretation, Reflection, Meaning, Title, Summary, Observation, Sighting, Alternative, Motto;
     Origin: Own, Archive, Reading, Agent;
     Phase: During, After, Awake;
     Intensity: Light, Clear, Strong;
     Mood: Heavy, Uneasy, Neutral, Calm, Light;
-    ElementKind: Symbol, Person, Place, Archetype;
+    ElementKind: Symbol, Person, Place, Archetype, Motif;
     RitualStatus: Suggested, Planned, Done;
 }
 
@@ -44,6 +44,7 @@ pub enum Body {
     Tie(Tie),
     Photo(Photo),
     Insight(Insight),
+    ElementLink(ElementLink),
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -96,6 +97,9 @@ pub struct CheckIn {
 pub struct Element {
     pub kind: ElementKind,
     pub name: String,
+    /// A new entry of the atlas that a chat proposed, until the user accepts it or anything about it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub proposed: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -158,6 +162,17 @@ pub struct Tie {
     pub other_id: Uuid,
 }
 
+/// Two elements of the atlas that belong together for the user.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct ElementLink {
+    pub element_id: Uuid,
+    pub other_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(default)]
+    pub proposed: bool,
+}
+
 /// A picture of a ritual. What is in it goes apart (`routes/photos.rs`).
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Photo {
@@ -180,6 +195,7 @@ impl Body {
             Self::Feeling(f) => (["", ""], &*f.name),
             Self::Element(e) => (["", ""], &*e.name),
             Self::Link(l) => ([l.why.as_deref().unwrap_or_default(), ""], ""),
+            Self::ElementLink(l) => ([l.why.as_deref().unwrap_or_default(), ""], ""),
             Self::Ritual(r) => ([&*r.about, &*r.intention], &*r.name),
             Self::Synchronicity(s) => ([&*s.text, ""], s.title.as_deref().unwrap_or_default()),
             Self::Insight(i) => ([&*i.text, &*i.context], ""),
