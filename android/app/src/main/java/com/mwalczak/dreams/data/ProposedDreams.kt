@@ -13,6 +13,8 @@ data class ProposedDream(val id: String, val source: String, val externalId: Str
 data class ProposedEntry(
     private val kind: String, private val day: String, val dayCertain: Boolean, val title: String? = null, private val recall: String? = null, val original: String = "",
     val notes: List<ProposedNote> = emptyList(), val feelings: List<ProposedFeeling> = emptyList(), val elements: List<ProposedElement> = emptyList(),
+    /** Not the user's own title. */
+    val titleByAgent: Boolean = false,
 ) {
     val kindOf get() = named<EntryKind>(kind)
     val recallOf get() = recall?.let { named<Recall>(it) }
@@ -60,7 +62,11 @@ data class ProposedPage(val items: List<ProposedDream>, val more: Boolean) {
 data class LeftOut(val notes: Set<Int> = emptySet(), val feelings: Set<Int> = emptySet(), val elements: Set<Int> = emptySet())
 
 @Serializable
-data class AcceptedProposal(val id: String, val without: LeftOut = LeftOut())
+data class AcceptedProposal(val id: String, val without: LeftOut = LeftOut(), val edited: EditedParts = EditedParts())
+
+/** What the user changed, by the same places. The original can't be changed here either. An empty title means none. */
+@Serializable
+data class EditedParts(val title: String? = null, val notes: Map<Int, String> = emptyMap(), val feelings: Map<Int, String> = emptyMap(), val elements: Map<Int, String> = emptyMap())
 
 @Serializable
 data class Decisions(val accept: List<AcceptedProposal> = emptyList(), val reject: List<String> = emptyList())

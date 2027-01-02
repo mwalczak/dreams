@@ -2,6 +2,7 @@ package com.mwalczak.dreams.ui
 
 import com.mwalczak.dreams.data.Dream
 import com.mwalczak.dreams.data.EntryKind
+import com.mwalczak.dreams.data.Synchronicity
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -14,6 +15,7 @@ private val WEEKDAY = pattern("EEEE")
 private val MONTH = pattern("LLLL yyyy")
 private val SHORT = pattern("d MMM")
 
+fun java.time.Instant.day(): LocalDate = atZone(java.time.ZoneId.systemDefault()).toLocalDate()
 fun LocalDate.long(): String = format(DAY_YEAR)
 fun LocalDate.dayAndMonth(): String = format(DAY)
 fun LocalDate.short(): String = format(SHORT)
@@ -36,9 +38,20 @@ fun counted(n: Int, one: String, few: String, many: String): String = "$n " + wh
 fun dreams(n: Int) = counted(n, "sen", "sny", "snów")
 fun proposals(n: Int) = counted(n, "propozycja", "propozycje", "propozycji")
 
+/** "12 dni", with what came first. */
+val Synchronicity.between: String? get() = daysBetween?.let {
+    when {
+        it == 0L -> "tego samego dnia"
+        it > 0 -> counted(it.toInt(), "dzień", "dni", "dni") + " między nimi"
+        else -> "wydarzenie " + counted((-it).toInt(), "dzień", "dni", "dni") + " wcześniej"
+    }
+}
+val Synchronicity.name: String get() = title ?: beginning(text)
+
 /** A dream without a title is called by its first words. */
 val Dream.name: String get() = title ?: when {
     kind == EntryKind.NotRemembered -> "Nie pamiętam snu"
-    original.length <= 48 -> original
-    else -> original.take(48).substringBeforeLast(' ').trimEnd(',', '.', ':', ';') + "…"
+    else -> beginning(original)
 }
+
+private fun beginning(text: String) = if (text.length <= 48) text else text.take(48).substringBeforeLast(' ').trimEnd(',', '.', ':', ';') + "…"

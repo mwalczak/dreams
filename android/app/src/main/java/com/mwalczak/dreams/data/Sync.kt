@@ -2,6 +2,7 @@ package com.mwalczak.dreams.data
 
 import androidx.room.withTransaction
 import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
@@ -177,6 +178,10 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
                 val answer = api.push(token, batch.map { it.toWire() })
                 change { sent(batch, answer) }
             }
+            for (id in dao.unsentPhotos()) {
+                val photo = dao.content(id) ?: continue
+                if (api.sendPhoto(token, id, photo.data)) dao.photoSent(id)
+            }
             while (true) {
                 val point = dao.syncPoint() ?: return
                 val answer = api.pull(token, point.cursor)
@@ -188,7 +193,16 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
                 }
                 if (!answer.more) break
             }
-            if (dao.waiting() == 0) return
+            if (dao.waiting() == 0) return fetchPhotos(token)
+        }
+        fetchPhotos(token)
+    }
+
+    /** Those added on another phone. One that isn't on the server yet comes another time. */
+    private suspend fun fetchPhotos(token: String) {
+        for (id in dao.missingPhotos()) {
+            val data = api.photo(token, id) ?: continue
+            change { if (id in dao.missingPhotos()) dao.saveContent(PhotoContent(id, data, sent = true)) }
         }
     }
 
@@ -202,7 +216,7 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
             .takeWhile { size += textOf(it).length; size <= MAX_TEXT || size == textOf(it).length }
     }
 
-    private fun textOf(record: Record) = when (record) { is Dream -> record.original; is Note -> record.text; else -> "" }
+    private fun textOf(record: Record) = when (record) { is Dream -> record.original; is Note -> record.text; is Ritual -> record.about + record.intention; is Synchronicity -> record.text; else -> "" }
 
     private suspend fun sent(batch: List<Record>, answer: Pushed) {
         val here = here()
@@ -237,10 +251,23 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
             there == null && deleted -> dao.drop(here)
             // A deletion loses to a change, here and there: something deleted once more is better than something lost.
             there == null -> dao.save(Everything.of(listOf(here.with(here.stamp.copy(revision = other.revision)))))
+            here is Ritual || here is Synchronicity -> {
+                dao.save(Everything.of(listOf(there)))
+                // What was written here isn't lost: it stays as a note.
+                if (!deleted && wordsOf(here) != wordsOf(there)) dao.save(Everything(notes = listOf(
+                    Note(newId(), NoteKind.Reflection, day = LocalDate.now(), text = "Inna wersja z tego telefonu:\n" + wordsOf(here), stamp = Stamp(Instant.now()), aboutId = here.id),
+                )))
+            }
             deleted || here !is Dream || here.copy(stamp = there.stamp) == there -> dao.save(Everything.of(listOf(there)))
             else -> dao.saveConflict(conflictOf(other))
         }
     }
+
+    private fun wordsOf(record: Record) = when (record) {
+        is Ritual -> listOf(record.name, record.about, record.intention)
+        is Synchronicity -> listOf(record.title.orEmpty(), record.text)
+        else -> emptyList()
+    }.filter { it.isNotEmpty() }.joinToString("\n")
 
     private fun Record.with(stamp: Stamp): Record = when (this) {
         is Dream -> copy(stamp = stamp)
@@ -250,6 +277,10 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
         is Element -> copy(stamp = stamp)
         is Occurrence -> copy(stamp = stamp)
         is DreamLink -> copy(stamp = stamp)
+        is Ritual -> copy(stamp = stamp)
+        is Synchronicity -> copy(stamp = stamp)
+        is Tie -> copy(stamp = stamp)
+        is Photo -> copy(stamp = stamp)
     }
 
     private companion object {

@@ -25,6 +25,8 @@ android/app/src/main/java/com/mwalczak/dreams/
            Account.kt       logowanie, stan synchronizacji, połączenie z ChatGPT i Claude
            Decide.kt        propozycje agenta i wybór między dwiema wersjami
            ProposedDreams.kt   kolejka całych snów od agenta
+           Month.kt         podsumowanie miesiąca
+           Rituals.kt, Photos.kt   rytuały, synchroniczności i zdjęcia
 ```
 
 Ekran czyta gotowy `Journal`, a zmienia go wyłącznie przez `JournalStore`. Zapis zawsze kończy się na telefonie;
@@ -37,14 +39,17 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
 | Tabela | Co zawiera |
 |---|---|
 | `dreams` | Wpis: sen albo „nie pamiętam”. Dzień snu i czas zapisu są osobne, datę można oznaczyć jako niepewną. `original` po zapisaniu się nie zmienia |
-| `notes` | Datowane teksty: wersja poprawiona, skojarzenie, interpretacja (z pochodzeniem), refleksja, znaczenie symbolu |
+| `notes` | Datowane teksty: wersja poprawiona, skojarzenie, interpretacja (z pochodzeniem), refleksja, znaczenie symbolu i jego spotkanie na jawie, podsumowanie miesiąca, późniejsza obserwacja, inne wyjaśnienie |
 | `feelings` | Emocje nazwane przez użytkowniczkę, z fazą (we śnie, po przebudzeniu, na jawie) i opcjonalnym natężeniem |
 | `check_ins` | Samopoczucie w ciągu dnia |
 | `elements`, `occurrences` | Symbole, osoby, miejsca i archetypy oraz ich wystąpienia w snach |
-| `links` | Sny powiązane ręcznie |
+| `links` | Powiązane sny i to, co je łączy |
+| `rituals`, `synchronicities` | Rytuały (zaproponowane, zaplanowane, wykonane) i synchroniczności z dwiema datami. Ich notatki i emocje są w `notes` i `feelings` (`about_id`) |
+| `connections` | Powiązania rytuału lub synchroniczności ze snem, symbolem lub rytuałem (`Tie`) |
+| `photos`, `photo_contents` | Zdjęcia rytuałów: rekord i osobno sam plik, zmniejszony do 900 KB i bez danych o miejscu |
 | `sync`, `conflicts` | Czyj to dziennik i dokąd go pobrano; wersje snów czekające na wybór |
 
-`proposed` w `notes`, `feelings` i `occurrences` oznacza propozycję agenta, która czeka na decyzję. Tabele importu (`Source`,
+`proposed` w `notes`, `feelings`, `occurrences` i `links` oznacza propozycję agenta, która czeka na decyzję. Tabele importu (`Source`,
 `RawNote`) dojdą z importem.
 
 ## Decyzje

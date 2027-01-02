@@ -1,6 +1,9 @@
 package com.mwalczak.dreams.data
 
 import androidx.room.AutoMigration
+import androidx.room.migration.AutoMigrationSpec
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Query
@@ -29,15 +32,19 @@ interface JournalDao {
     @Query("SELECT * FROM elements") suspend fun elements(): List<Element>
     @Query("SELECT * FROM occurrences") suspend fun occurrences(): List<Occurrence>
     @Query("SELECT * FROM links") suspend fun links(): List<DreamLink>
+    @Query("SELECT * FROM rituals") suspend fun rituals(): List<Ritual>
+    @Query("SELECT * FROM synchronicities") suspend fun synchronicities(): List<Synchronicity>
+    @Query("SELECT * FROM connections") suspend fun ties(): List<Tie>
+    @Query("SELECT * FROM photos") suspend fun photos(): List<Photo>
     @Query("SELECT * FROM conflicts") suspend fun conflicts(): List<Conflict>
     @Query("SELECT * FROM sync") suspend fun syncPoint(): SyncPoint?
 
     /** All records, also deleted ones. In one transaction, so that no screen sees half of a change. */
     @Transaction
-    suspend fun everything() = Everything(dreams(), notes(), feelings(), checkIns(), elements(), occurrences(), links())
+    suspend fun everything() = Everything(dreams(), notes(), feelings(), checkIns(), elements(), occurrences(), links(), rituals(), synchronicities(), ties(), photos())
 
     @Transaction
-    suspend fun journal() = everything().journal(conflicts())
+    suspend fun journal() = everything().journal(conflicts()).copy(photosHere = photosHere().toSet())
 
     /** Also counts deleted ones: an emptied journal is not a new one. */
     @Query("SELECT count(*) FROM dreams") suspend fun everWritten(): Int
@@ -46,7 +53,9 @@ interface JournalDao {
     @Query(
         "SELECT (SELECT count(*) FROM dreams WHERE pending AND id NOT IN (SELECT id FROM conflicts)) + (SELECT count(*) FROM notes WHERE pending) + " +
             "(SELECT count(*) FROM feelings WHERE pending) + (SELECT count(*) FROM check_ins WHERE pending) + (SELECT count(*) FROM elements WHERE pending) + " +
-            "(SELECT count(*) FROM occurrences WHERE pending) + (SELECT count(*) FROM links WHERE pending)",
+            "(SELECT count(*) FROM occurrences WHERE pending) + (SELECT count(*) FROM links WHERE pending) + " +
+            "(SELECT count(*) FROM rituals WHERE pending) + (SELECT count(*) FROM synchronicities WHERE pending) + (SELECT count(*) FROM connections WHERE pending) + " +
+            "(SELECT count(*) FROM photos WHERE pending) + (SELECT count(*) FROM photo_contents WHERE NOT sent)",
     )
     suspend fun waiting(): Int
 
@@ -57,6 +66,18 @@ interface JournalDao {
     @Upsert suspend fun saveElements(all: List<Element>)
     @Upsert suspend fun saveOccurrences(all: List<Occurrence>)
     @Upsert suspend fun saveLinks(all: List<DreamLink>)
+    @Upsert suspend fun saveRituals(all: List<Ritual>)
+    @Upsert suspend fun saveSynchronicities(all: List<Synchronicity>)
+    @Upsert suspend fun saveTies(all: List<Tie>)
+    @Upsert suspend fun savePhotos(all: List<Photo>)
+    @Upsert suspend fun saveContent(content: PhotoContent)
+    @Query("SELECT * FROM photo_contents WHERE id = :id") suspend fun content(id: String): PhotoContent?
+    /** Those whose record the server already has. */
+    @Query("SELECT c.id FROM photo_contents c JOIN photos p ON p.id = c.id WHERE NOT c.sent AND p.revision > 0 AND p.deleted_at IS NULL") suspend fun unsentPhotos(): List<String>
+    @Query("SELECT id FROM photos WHERE deleted_at IS NULL AND id NOT IN (SELECT id FROM photo_contents)") suspend fun missingPhotos(): List<String>
+    @Query("SELECT id FROM photo_contents") suspend fun photosHere(): List<String>
+    @Query("UPDATE photo_contents SET sent = 1 WHERE id = :id") suspend fun photoSent(id: String)
+    @Query("DELETE FROM photo_contents WHERE id IN (:ids)") suspend fun dropContents(ids: List<String>)
     @Upsert suspend fun saveConflict(conflict: Conflict)
     @Upsert suspend fun savePoint(point: SyncPoint)
     @Query("DELETE FROM conflicts WHERE id = :id") suspend fun settle(id: String)
@@ -69,6 +90,10 @@ interface JournalDao {
         is Element -> dropElement(record.id)
         is Occurrence -> dropOccurrence(record.id)
         is DreamLink -> dropLink(record.id)
+        is Ritual -> dropRitual(record.id)
+        is Synchronicity -> dropSynchronicity(record.id)
+        is Tie -> dropTie(record.id)
+        is Photo -> { dropContents(listOf(record.id)); dropPhoto(record.id) }
     }
 
     @Query("DELETE FROM dreams WHERE id = :id") suspend fun dropDream(id: String)
@@ -78,6 +103,11 @@ interface JournalDao {
     @Query("DELETE FROM elements WHERE id = :id") suspend fun dropElement(id: String)
     @Query("DELETE FROM occurrences WHERE id = :id") suspend fun dropOccurrence(id: String)
     @Query("DELETE FROM links WHERE id = :id") suspend fun dropLink(id: String)
+
+    @Query("DELETE FROM rituals WHERE id = :id") suspend fun dropRitual(id: String)
+    @Query("DELETE FROM synchronicities WHERE id = :id") suspend fun dropSynchronicity(id: String)
+    @Query("DELETE FROM connections WHERE id = :id") suspend fun dropTie(id: String)
+    @Query("DELETE FROM photos WHERE id = :id") suspend fun dropPhoto(id: String)
 
     /** All records of [part] at once or none. */
     @Transaction
@@ -89,6 +119,18 @@ interface JournalDao {
         saveElements(part.elements)
         saveOccurrences(part.occurrences)
         saveLinks(part.links)
+        saveRituals(part.rituals)
+        saveSynchronicities(part.synchronicities)
+        saveTies(part.ties)
+        savePhotos(part.photos)
+        // A picture that was deleted doesn't wait for the server.
+        dropContents(part.photos.filter { it.stamp.deletedAt != null }.map { it.id })
+    }
+
+    @Transaction
+    suspend fun savePhoto(photo: Photo, content: PhotoContent) {
+        savePhotos(listOf(photo))
+        saveContent(content)
     }
 
     @Transaction
@@ -107,26 +149,37 @@ data class Everything(
     val elements: List<Element> = emptyList(),
     val occurrences: List<Occurrence> = emptyList(),
     val links: List<DreamLink> = emptyList(),
+    val rituals: List<Ritual> = emptyList(),
+    val synchronicities: List<Synchronicity> = emptyList(),
+    val ties: List<Tie> = emptyList(),
+    val photos: List<Photo> = emptyList(),
 ) {
-    val all: List<Record> get() = dreams + notes + feelings + checkIns + elements + occurrences + links
+    val all: List<Record> get() = dreams + notes + feelings + checkIns + elements + occurrences + links + rituals + synchronicities + ties + photos
 
     /** What the screens read: without the deleted ones, those about a dream that is gone, and with the proposals apart. */
     fun journal(conflicts: List<Conflict> = emptyList()): Journal {
         val dreams = dreams.filter { it.stamp.deletedAt == null }
         val ids = dreams.mapTo(HashSet()) { it.id }
         fun there(dreamId: String?) = dreamId == null || dreamId in ids
-        val notes = notes.filter { it.stamp.deletedAt == null && there(it.dreamId) }
-        val feelings = feelings.filter { it.stamp.deletedAt == null && there(it.dreamId) }
+        val rituals = rituals.filter { it.stamp.deletedAt == null }
+        val synchronicities = synchronicities.filter { it.stamp.deletedAt == null }
+        val abouts = (rituals + synchronicities).mapTo(HashSet()) { it.id }
+        fun known(aboutId: String?) = aboutId == null || aboutId in abouts
+        val notes = notes.filter { it.stamp.deletedAt == null && there(it.dreamId) && known(it.aboutId) }
+        val feelings = feelings.filter { it.stamp.deletedAt == null && there(it.dreamId) && known(it.aboutId) }
+        val ties = ties.filter { it.stamp.deletedAt == null && it.aboutId in abouts }
+        val links = links.filter { it.stamp.deletedAt == null && there(it.dreamId) && there(it.otherId) }
         val occurrences = occurrences.filter { it.stamp.deletedAt == null && there(it.dreamId) }
         // An element known only from a proposal waits with it.
-        val confirmed = occurrences.filter { !it.proposed }.mapTo(HashSet()) { it.elementId } + notes.mapNotNull { it.elementId }
+        val confirmed = occurrences.filter { !it.proposed }.mapTo(HashSet()) { it.elementId } + notes.mapNotNull { it.elementId } + ties.map { it.otherId }
         val onlyProposed = occurrences.filter { it.proposed }.mapTo(HashSet()) { it.elementId } - confirmed
         val (waiting, elements) = elements.filter { it.stamp.deletedAt == null }.partition { it.id in onlyProposed }
         return Journal(
             dreams, notes.filter { !it.proposed }, feelings.filter { !it.proposed }, checkIns.filter { it.stamp.deletedAt == null }, elements,
-            occurrences.filter { !it.proposed }, links.filter { it.stamp.deletedAt == null && there(it.dreamId) && there(it.otherId) },
-            Proposals(notes.filter { it.proposed }, feelings.filter { it.proposed }, occurrences.filter { it.proposed }, waiting),
+            occurrences.filter { !it.proposed }, links.filter { !it.proposed },
+            Proposals(notes.filter { it.proposed }, feelings.filter { it.proposed }, occurrences.filter { it.proposed }, waiting, links.filter { it.proposed }),
             conflicts.filter { it.id in ids }.associate { it.id to dreamOf(it) },
+            rituals, synchronicities, ties, photos.filter { it.stamp.deletedAt == null && it.aboutId in abouts },
         )
     }
 
@@ -134,6 +187,7 @@ data class Everything(
         fun of(records: List<Record>) = Everything(
             records.filterIsInstance<Dream>(), records.filterIsInstance<Note>(), records.filterIsInstance<Feeling>(), records.filterIsInstance<CheckIn>(),
             records.filterIsInstance<Element>(), records.filterIsInstance<Occurrence>(), records.filterIsInstance<DreamLink>(),
+            records.filterIsInstance<Ritual>(), records.filterIsInstance<Synchronicity>(), records.filterIsInstance<Tie>(), records.filterIsInstance<Photo>(),
         )
     }
 }
@@ -141,14 +195,20 @@ data class Everything(
 @Database(
     entities = [
         Dream::class, Note::class, Feeling::class, CheckIn::class, Element::class, Occurrence::class, DreamLink::class, SyncPoint::class, Conflict::class,
+        Ritual::class, Synchronicity::class, Tie::class, Photo::class, PhotoContent::class,
     ],
-    version = 2,
-    autoMigrations = [AutoMigration(1, 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3, ReadAgain::class)],
 )
 @TypeConverters(Converters::class)
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun journal(): JournalDao
 
     /** Tells about every change of the journal, and once at the start. */
-    fun changes(): Flow<Any> = invalidationTracker.createFlow("dreams", "notes", "feelings", "check_ins", "elements", "occurrences", "links", "conflicts")
+    fun changes(): Flow<Any> = invalidationTracker.createFlow("dreams", "notes", "feelings", "check_ins", "elements", "occurrences", "links", "conflicts", "rituals", "synchronicities", "connections", "photos", "photo_contents")
+}
+
+/** The server kept from an older app what that couldn't read, so now everything is read once more. */
+class ReadAgain : AutoMigrationSpec {
+    override fun onPostMigrate(connection: SQLiteConnection) = connection.execSQL("UPDATE sync SET cursor = 0")
 }

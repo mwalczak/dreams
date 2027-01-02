@@ -16,7 +16,12 @@ import com.mwalczak.dreams.data.Phase
 import com.mwalczak.dreams.data.sampleJournal
 import android.database.sqlite.SQLiteDatabase
 import com.mwalczak.dreams.data.DreamFilter
+import com.mwalczak.dreams.data.DreamLink
 import com.mwalczak.dreams.data.Element
+import com.mwalczak.dreams.data.Moment
+import com.mwalczak.dreams.data.RitualDraft
+import com.mwalczak.dreams.data.RitualStatus
+import com.mwalczak.dreams.data.SynchronicityDraft
 import com.mwalczak.dreams.data.Everything
 import com.mwalczak.dreams.data.Feeling
 import com.mwalczak.dreams.data.Note
@@ -175,10 +180,71 @@ class StoreTest {
     }
 
     @Test
-    fun `a journal of the first version opens with all that was in it`() {
+    fun `a proposal can be changed before it is accepted`() = runBlocking {
+        val id = store.save(draft.copy(elements = listOf(ElementDraft(ElementKind.Symbol, "las"))))
+        val other = store.save(draft.copy(original = "Płynę."))
+        val day = LocalDate.of(2026, 12, 30)
+        fun note(name: String, kind: NoteKind) = Note(name, kind, id, origin = Origin.Agent, day = day, text = name, stamp = Stamp(now), proposed = true)
+        val element = Element("bor", ElementKind.Symbol, "bór", Stamp(now))
+        db.journal().save(Everything(
+            notes = listOf(note("one title", NoteKind.Title), note("other title", NoteKind.Title), note("thought", NoteKind.Association), note("month", NoteKind.Summary).copy(dreamId = null, day = LocalDate.of(2026, 12, 1))),
+            feelings = listOf(Feeling("feeling", id, null, Phase.During, "strach", stamp = Stamp(now), proposed = true)),
+            elements = listOf(element), occurrences = listOf(Occurrence("seen", id, "bor", Stamp(now), proposed = true)),
+            links = listOf(DreamLink("link", id, other, Stamp(now), "Droga", proposed = true)),
+        ))
+        assertEquals(6, journal().proposals.byDream[id])
+        assertTrue(journal().linked(id).isEmpty())
+        assertEquals(1, journal().proposals.summaries.size)
+        store.accept(setOf("one title", "thought", "feeling", "seen", "link", "month"), mapOf("one title" to " Ciemny\n las ", "thought" to "Mój dom", "feeling" to "Lęk", "seen" to "Las", "link" to "W obu idę"))
+        journal().let {
+            assertEquals("Ciemny las" to "Idę przez las.", it.dream(id)!!.run { title to original })
+            assertEquals("Mój dom", it.notesOf(id, NoteKind.Association).single().text)
+            assertEquals(listOf("lęk"), it.feelingsOf(id, Phase.During).map { f -> f.name })
+            // The name is that of a symbol that was there, so nothing new is made.
+            assertEquals(listOf("las"), it.elements.map { e -> e.name })
+            assertEquals(listOf("las"), it.elementsOf(id).map { e -> e.name })
+            assertEquals("W obu idę", it.linkOf(other, id)!!.why)
+            assertEquals("month", it.summariesOf(java.time.YearMonth.of(2026, 12)).single().text)
+            assertTrue(it.proposals.notes.isEmpty() && it.proposals.byDream.isEmpty() && it.proposals.elements.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a ritual and a synchronicity with all that is about them`() = runBlocking {
+        val dream = store.save(draft.copy(elements = listOf(ElementDraft(ElementKind.Symbol, "woda"))))
+        val ritual = store.save(RitualDraft(name = " Świeca ", intention = "Spokój", status = RitualStatus.Done, performed = "2026-12-28", feelings = listOf(FeelingDraft("ulga")), elements = listOf(ElementDraft(ElementKind.Symbol, "Woda")), dreams = setOf(dream)))
+        val event = store.save(SynchronicityDraft(text = "Spotkanie", foreseen = "2026-12-20", happened = "2026-12-29", elements = listOf(ElementDraft(ElementKind.Symbol, "woda")), rituals = setOf(ritual)))
+        val water = journal().elements.single().id
+        store.addNote(NoteKind.Meaning, "Spokój", elementId = water, day = LocalDate.of(2026, 12, 1))
+        store.addNote(NoteKind.Sighting, "Fontanna", elementId = water, day = LocalDate.of(2026, 12, 31))
+        store.addNote(NoteKind.Meaning, "Ruch", elementId = water, day = LocalDate.of(2027, 1, 1))
+        store.addNote(NoteKind.Observation, "Lżej", aboutId = ritual)
+        store.addPhoto(ritual, byteArrayOf(1, 2))
+        journal().let {
+            assertEquals("Świeca", it.ritual(ritual)!!.name)
+            assertEquals(9L, it.synchronicity(event)!!.daysBetween)
+            assertEquals(listOf(dream), it.dreamsTied(ritual).map { d -> d.id })
+            assertEquals(listOf(ritual), it.ritualsTied(event).map { r -> r.id })
+            assertEquals(listOf("Meant", "InRitual", "InSynchronicity", "InDream", "Awake", "Meant"), it.historyOf(water).map { m -> m.javaClass.simpleName })
+            assertEquals(listOf(true, false), it.historyOf(water).filterIsInstance<Moment.Meant>().map { m -> m.first })
+            assertTrue(it.reflectionsOn(LocalDate.now()).isEmpty())
+            assertEquals(1, it.photosHere.size)
+        }
+        store.save(RitualDraft.of(journal(), journal().ritual(ritual)!!).copy(dreams = emptySet(), feelings = emptyList()))
+        assertTrue(journal().dreamsTied(ritual).isEmpty() && journal().feelingsAbout(ritual).isEmpty())
+        store.deleteAbout(ritual)
+        journal().let {
+            assertTrue(it.rituals.isEmpty() && it.photos.isEmpty() && it.photosHere.isEmpty() && it.notes.none { n -> n.aboutId != null })
+            assertTrue(it.ritualsTied(event).isEmpty())
+            assertEquals(listOf("woda"), it.elementsTied(event).map { e -> e.name })
+        }
+    }
+
+    @Test
+    fun `a journal of an older version opens with all that was in it`() = listOf(1, 2).forEach { version ->
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val file = context.getDatabasePath("old.db").apply { parentFile!!.mkdirs() }
-        val schema = Json.parseToJsonElement(File("schemas/com.mwalczak.dreams.data.JournalDatabase/1.json").readText()).jsonObject.getValue("database").jsonObject
+        val file = context.getDatabasePath("old$version.db").apply { parentFile!!.mkdirs() }
+        val schema = Json.parseToJsonElement(File("schemas/com.mwalczak.dreams.data.JournalDatabase/$version.json").readText()).jsonObject.getValue("database").jsonObject
         SQLiteDatabase.openOrCreateDatabase(file, null).use { old ->
             schema.getValue("entities").jsonArray.map { it.jsonObject }.forEach { table ->
                 fun run(sql: JsonObject) = old.execSQL(sql.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", table.getValue("tableName").jsonPrimitive.content))
@@ -188,10 +254,13 @@ class StoreTest {
             schema.getValue("setupQueries").jsonArray.forEach { old.execSQL(it.jsonPrimitive.content) }
             old.execSQL("INSERT INTO dreams VALUES ('d', 'Dream', 'Clear', '2026-12-30', 1, 'Las', 'Idę przez las.', 1000, 1000, NULL, 0, 1)")
             old.execSQL("INSERT INTO feelings (id, dream_id, phase, name, position, created_at, changed_at, revision, pending) VALUES ('f', 'd', 'During', 'spokój', 0, 1000, 1000, 0, 1)")
-            old.version = 1
+            if (version == 2) old.execSQL("INSERT INTO sync VALUES (0, 'ola', 42)")
+            old.version = version
         }
-        val now = Room.databaseBuilder(context, JournalDatabase::class.java, "old.db").build()
+        val now = Room.databaseBuilder(context, JournalDatabase::class.java, "old$version.db").build()
         val journal = runBlocking { now.journal().journal() }
+        // What the server kept back from the older app is asked for again.
+        assertEquals(if (version == 2) 0L else null, runBlocking { now.journal().syncPoint() }?.cursor)
         now.close()
         assertEquals("Idę przez las.", journal.dream("d")!!.original)
         assertEquals("spokój", journal.feelingsOf("d", Phase.During).single().name)

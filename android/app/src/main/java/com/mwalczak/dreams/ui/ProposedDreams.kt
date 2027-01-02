@@ -14,8 +14,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -39,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mwalczak.dreams.data.AcceptedProposal
 import com.mwalczak.dreams.data.Decisions
+import com.mwalczak.dreams.data.EditedParts
 import com.mwalczak.dreams.data.EntryKind
 import com.mwalczak.dreams.data.LeftOut
 import com.mwalczak.dreams.data.NoteKind
@@ -58,6 +63,7 @@ fun ProposedDreamsScreen(sync: Sync, onBack: () -> Unit, onOpen: (String) -> Uni
     var done by rememberSaveable { mutableStateOf<String?>(null) }
     var asked by remember { mutableStateOf<Asked?>(null) }
     val leftOut = remember { mutableStateMapOf<String, LeftOut>() }
+    val edited = remember { mutableStateMapOf<String, EditedParts>() }
 
     fun decide(decisions: Decisions) = attempt {
         done = null
@@ -72,7 +78,7 @@ fun ProposedDreamsScreen(sync: Sync, onBack: () -> Unit, onOpen: (String) -> Uni
             "Odrzucono: ${proposals(decisions.reject.size)}.".takeIf { decisions.reject.isNotEmpty() },
         ).joinToString(" ")
     }
-    fun accepted(all: List<ProposedDream>) = Decisions(accept = all.map { AcceptedProposal(it.id, leftOut[it.id] ?: LeftOut()) })
+    fun accepted(all: List<ProposedDream>) = Decisions(accept = all.map { AcceptedProposal(it.id, leftOut[it.id] ?: LeftOut(), edited[it.id] ?: EditedParts()) })
     LaunchedEffect(Unit) { attempt { waiting = sync.proposedDreams() } }
 
     Column(Modifier.fillMaxSize()) {
@@ -110,7 +116,7 @@ fun ProposedDreamsScreen(sync: Sync, onBack: () -> Unit, onOpen: (String) -> Uni
             }
             items(all.orEmpty(), { it.id }) { one ->
                 ProposedDreamCard(
-                    one, leftOut[one.id] ?: LeftOut(), { leftOut[one.id] = it }, !attempt.busy, onOpen, { decide(accepted(listOf(one))) },
+                    one, leftOut[one.id] ?: LeftOut(), { leftOut[one.id] = it }, edited[one.id] ?: EditedParts(), { edited[one.id] = it }, !attempt.busy, onOpen, { decide(accepted(listOf(one))) },
                 ) { asked = Asked("Odrzucić ten wpis?", "Jego treść zniknie. Agent nie doda tego samego wpisu ponownie.", "Odrzuć wpis", Decisions(reject = listOf(one.id))) }
             }
         }
@@ -128,16 +134,19 @@ private val ProposedNote.label get() = when (kindOf) {
     NoteKind.Association -> "Skojarzenie"
     NoteKind.Interpretation -> "Interpretacja"
     NoteKind.Reflection -> "Refleksja"
-    NoteKind.Meaning -> "Znaczenie"
+    else -> "Notatka"
 } + listOfNotNull(originOf?.label, date?.long()).joinToString("") { " · $it" }
 
 @Composable
 private fun ProposedDreamCard(
-    dream: ProposedDream, leftOut: LeftOut, onLeaveOut: (LeftOut) -> Unit, enabled: Boolean, onOpen: (String) -> Unit, onAccept: () -> Unit, onReject: () -> Unit,
+    dream: ProposedDream, leftOut: LeftOut, onLeaveOut: (LeftOut) -> Unit, edited: EditedParts, onEdit: (EditedParts) -> Unit, enabled: Boolean, onOpen: (String) -> Unit, onAccept: () -> Unit, onReject: () -> Unit,
 ) = Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainerHigh) {
     val entry = dream.entry
     var whole by rememberSaveable { mutableStateOf(false) }
-    val name = entry.title ?: if (entry.kindOf == EntryKind.NotRemembered) "Nie pamiętam snu" else "Sen bez tytułu"
+    val title = (edited.title ?: entry.title)?.ifEmpty { null }
+    /** What is being changed: its text and where the new one goes. */
+    var editing by remember { mutableStateOf<Pair<String, (String) -> Unit>?>(null) }
+    val name = title ?: if (entry.kindOf == EntryKind.NotRemembered) "Nie pamiętam snu" else "Sen bez tytułu"
     val parts = entry.notes.size + entry.feelings.size + entry.elements.size
     Column(Modifier.padding(GROUPS), Arrangement.spacedBy(BESIDE)) {
         Text(
@@ -145,6 +154,11 @@ private fun ProposedDreamCard(
             color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodyMedium,
         )
         Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        if (entry.titleByAgent && title == entry.title) Quiet("Tytuł zaproponowany przez agenta")
+        if (entry.kindOf == EntryKind.Dream) Wrapped {
+            TextLink(if (title == null) "Dodaj tytuł" else "Zmień tytuł") { editing = title.orEmpty() to { onEdit(edited.copy(title = it)) } }
+            if (title != null) TextLink("Bez tytułu") { onEdit(edited.copy(title = "")) }
+        }
         Quiet("Źródło: ${dream.source}")
         dream.possibleDuplicates.forEach { other ->
             val what = "Może to ten sam wpis: ${other.title ?: "bez tytułu"}, ${other.date.long()}"
@@ -153,13 +167,20 @@ private fun ProposedDreamCard(
         }
         if (entry.original.isNotEmpty()) Text(entry.original, style = DreamText, maxLines = if (whole) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
         if (whole) {
-            if (parts > 0) Quiet("Odznacz to, czego nie chcesz w dzienniku.")
+            if (parts > 0) Quiet("Odznacz to, czego nie chcesz w dzienniku. Dodatki możesz też zmienić, a oryginalny zapis zostaje, jaki jest.")
             fun Set<Int>.toggled(i: Int) = if (i in this) this - i else this + i
-            entry.notes.forEachIndexed { i, note -> Part(note.label, note.text, i !in leftOut.notes) { onLeaveOut(leftOut.copy(notes = leftOut.notes.toggled(i))) } }
-            entry.feelings.forEachIndexed { i, one ->
-                Part("Emocja: ${one.phaseOf.label.lowercase()}", one.name + one.intensityOf?.let { " · ${it.label}" }.orEmpty(), i !in leftOut.feelings) { onLeaveOut(leftOut.copy(feelings = leftOut.feelings.toggled(i))) }
+            entry.notes.forEachIndexed { i, note -> 
+                val text = edited.notes[i] ?: note.text
+                Part(note.label, text, i !in leftOut.notes, { editing = text to { onEdit(edited.copy(notes = edited.notes + (i to it))) } }) { onLeaveOut(leftOut.copy(notes = leftOut.notes.toggled(i))) }
             }
-            entry.elements.forEachIndexed { i, one -> Part(one.kindOf.label, one.name, i !in leftOut.elements) { onLeaveOut(leftOut.copy(elements = leftOut.elements.toggled(i))) } }
+            entry.feelings.forEachIndexed { i, one ->
+                val word = edited.feelings[i] ?: one.name
+                Part("Emocja: ${one.phaseOf.label.lowercase()}", word + one.intensityOf?.let { " · ${it.label}" }.orEmpty(), i !in leftOut.feelings, { editing = word to { onEdit(edited.copy(feelings = edited.feelings + (i to it))) } }) { onLeaveOut(leftOut.copy(feelings = leftOut.feelings.toggled(i))) }
+            }
+            entry.elements.forEachIndexed { i, one ->
+                val word = edited.elements[i] ?: one.name
+                Part(one.kindOf.label, word, i !in leftOut.elements, { editing = word to { onEdit(edited.copy(elements = edited.elements + (i to it))) } }) { onLeaveOut(leftOut.copy(elements = leftOut.elements.toggled(i))) }
+            }
         }
         if (entry.original.isNotEmpty() || parts > 0) TextLink(if (whole) "Zwiń" else if (parts == 0) "Pokaż całość" else "Pokaż całość i dodatki ($parts)") { whole = !whole }
         Wrapped {
@@ -167,16 +188,18 @@ private fun ProposedDreamCard(
             TextButton(onReject, Modifier.semantics { contentDescription = "Odrzuć: $name" }, enabled) { Text("Odrzuć") }
         }
     }
+    editing?.let { (text, save) -> WritingSheet("Zmień", "", { editing = null }, text, "Gotowe", onSave = save) }
 }
 
-/** Something that comes with a dream and can be left out. */
+/** Something that comes with a dream and can be changed or left out. */
 @Composable
-private fun Part(what: String, text: String, wanted: Boolean, onToggle: () -> Unit) = Row(
-    Modifier.fillMaxWidth().toggleable(wanted, role = Role.Checkbox) { onToggle() }.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-) {
-    Checkbox(wanted, null)
-    Column(Modifier.weight(1f)) {
-        Quiet(what)
-        Text(text, style = MaterialTheme.typography.bodyLarge)
+private fun Part(what: String, text: String, wanted: Boolean, onEdit: () -> Unit, onToggle: () -> Unit) = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.weight(1f).toggleable(wanted, role = Role.Checkbox) { onToggle() }.heightIn(min = 48.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Checkbox(wanted, null)
+        Column(Modifier.weight(1f)) {
+            Quiet(what)
+            Text(text, style = MaterialTheme.typography.bodyLarge)
+        }
     }
+    if (wanted) IconButton(onEdit) { Icon(Icons.Outlined.Edit, "Zmień: $text") }
 }

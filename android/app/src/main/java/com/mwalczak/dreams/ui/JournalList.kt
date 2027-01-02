@@ -76,7 +76,7 @@ private val FilterSaver = listSaver<DreamFilter, Any?>(
 )
 
 @Composable
-fun JournalScreen(journal: Journal, onAdd: (LocalDate?) -> Unit, onOpen: (String) -> Unit) {
+fun JournalScreen(journal: Journal, onAdd: (LocalDate?) -> Unit, onMonth: (YearMonth) -> Unit, onOpen: (String) -> Unit) {
     val today = rememberToday()
     var calendar by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable(stateSaver = FilterSaver) { mutableStateOf(DreamFilter()) }
@@ -111,6 +111,7 @@ fun JournalScreen(journal: Journal, onAdd: (LocalDate?) -> Unit, onOpen: (String
                     Column(Modifier.padding(horizontal = EDGE).padding(top = GROUPS), Arrangement.spacedBy(NEAR)) {
                         MonthInNumbers(month, found)
                         if (found.size < journal.dreams.size) Quiet("Tylko z wpisów, które pasują do wyszukiwania.")
+                        TextLink("Podsumowanie miesiąca") { onMonth(month) }
                     }
                 }
                 val shown = found.filter { it.day == day }

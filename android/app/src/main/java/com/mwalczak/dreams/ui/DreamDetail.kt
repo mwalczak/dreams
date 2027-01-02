@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun DreamScreen(
-    id: String, journal: Journal, store: JournalStore, onBack: () -> Unit, onEdit: (String) -> Unit, onOpen: (String) -> Unit, onElement: (String) -> Unit, onEmotion: (String) -> Unit,
+    id: String, journal: Journal, store: JournalStore, onBack: () -> Unit, onEdit: (String) -> Unit, onOpen: (String) -> Unit, onElement: (String) -> Unit, onEmotion: (String) -> Unit, onRitual: (String) -> Unit, onSynchronicity: (String) -> Unit,
 ) {
     // Gone right after it was deleted, while the screen closes.
     val dream = journal.dream(id) ?: return Column(Modifier.fillMaxSize()) { BackBar("", onBack) }
@@ -63,7 +63,7 @@ fun DreamScreen(
             Column(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(APART)) {
                 Heading(dream)
                 journal.conflicts[id]?.let { other -> TwoVersions(dream, other) { mine -> scope.launch { store.settle(id, mine) } } }
-                if (id in journal.proposals.byDream) ProposalList(journal.proposals.of(id), journal, { scope.launch { store.accept(it) } }, { scope.launch { store.reject(it) } })
+                if (id in journal.proposals.byDream) ProposalList(journal.proposals.of(id), journal, { one, edited -> scope.launch { store.accept(setOf(one), if (edited == null) emptyMap() else mapOf(one to edited)) } }, { scope.launch { store.reject(it) } })
                 if (dream.kind == EntryKind.NotRemembered) {
                     Text("Tej nocy sen się nie zachował.", style = DreamText)
                 } else {
@@ -85,7 +85,17 @@ fun DreamScreen(
                         }
                     }
                     Notes("Osobiste skojarzenia", journal.notesOf(id, NoteKind.Association), "Co Ci to przypomina?", "Dodaj skojarzenie") { writing = NoteKind.Association }
-                    Notes("Interpretacje", journal.notesOf(id, NoteKind.Interpretation), "Interpretacje to hipotezy. Może ich być wiele albo żadna.", "Dodaj interpretację") { writing = NoteKind.Interpretation }
+                    Section("Interpretacje", onAdd = { writing = NoteKind.Interpretation }, addLabel = "Dodaj interpretację") {
+                        // An old one and a new one are never mixed.
+                        val (old, new) = journal.notesOf(id, NoteKind.Interpretation).partition { it.origin == Origin.Archive }
+                        if (old.isEmpty() && new.isEmpty()) Quiet("Interpretacje to hipotezy. Może ich być wiele albo żadna.")
+                        Column(verticalArrangement = Arrangement.spacedBy(GROUPS)) {
+                            if (old.isNotEmpty() && new.isNotEmpty()) Quiet("Nowe")
+                            new.forEach { NoteText(it) }
+                            if (old.isNotEmpty()) Quiet("Archiwalne")
+                            old.forEach { NoteText(it) }
+                        }
+                    }
                 }
                 Notes("Własne refleksje", journal.notesOf(id, NoteKind.Reflection), "Możesz tu wracać i dopisywać kolejne.", "Dodaj refleksję") { writing = NoteKind.Reflection }
             }
@@ -96,9 +106,16 @@ fun DreamScreen(
                     if (linked.isEmpty() && alike.isEmpty()) Quiet("Możesz powiązać ten sen z innym.")
                     else if (linked.isEmpty()) Quiet("Nie powiązano jeszcze żadnego snu.")
                 }
-                linked.forEach { DreamRow(it, journal, today, { onOpen(it.id) }, "powiązany przez Ciebie") }
+                linked.forEach { DreamRow(it, journal, today, { onOpen(it.id) }, journal.linkOf(id, it.id)?.why ?: "powiązany przez Ciebie") }
                 if (alike.isNotEmpty()) Quiet("Mają z tym snem coś wspólnego", Modifier.padding(horizontal = EDGE).padding(top = BESIDE))
                 alike.forEach { (other, shared) -> DreamRow(other, journal, today, { onOpen(other.id) }, "wspólne: " + shared.joinToString(", ") { it.name }) }
+            }
+            val rituals = journal.ritualsWith(id)
+            val synchronicities = journal.synchronicitiesWith(id)
+            if (rituals.isNotEmpty() || synchronicities.isNotEmpty()) {
+                Text("Rytuały i synchroniczności", Modifier.padding(horizontal = EDGE).padding(top = APART).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                rituals.forEach { RitualRow(it, today) { onRitual(it.id) } }
+                synchronicities.forEach { SynchronicityRow(it, today) { onSynchronicity(it.id) } }
             }
         }
     }
@@ -138,7 +155,8 @@ private fun Notes(title: String, notes: List<Note>, empty: String, add: String, 
 @Composable
 fun NoteText(note: Note) = Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
     Text(note.text, style = MaterialTheme.typography.bodyLarge)
-    Text(listOfNotNull(note.origin?.label, note.day.long()).joinToString(" · "), color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
+    val origin = if (note.origin == Origin.Agent && note.kind in listOf(NoteKind.Association, NoteKind.Reflection)) "Spisane przez agenta" else note.origin?.label
+    Text(listOfNotNull(origin, note.day.long()).joinToString(" · "), color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -149,7 +167,7 @@ private fun NoteSheet(kind: NoteKind, dream: Dream, onClose: () -> Unit, onSave:
         NoteKind.Association -> "Skojarzenie" to "Co Ci to przypomina?"
         NoteKind.Interpretation -> "Interpretacja" to "Co to może znaczyć?"
         NoteKind.Reflection -> "Refleksja" to "Pisz swobodnie"
-        NoteKind.Meaning -> "Znaczenie" to "Co to znaczy dla Ciebie?"
+        else -> "Notatka" to ""
     }
     val source: @Composable ColumnScope.() -> Unit = {
         if (kind == NoteKind.Interpretation) Column {
@@ -157,7 +175,7 @@ private fun NoteSheet(kind: NoteKind, dream: Dream, onClose: () -> Unit, onSave:
             Wrapped { (Origin.entries - Origin.Agent).forEach { Choice(it.label, origin == it) { origin = it } } }
         }
     }
-    WritingSheet(title, hint, onClose, start = if (kind == NoteKind.Edited) dream.original else "", extra = source) { onSave(it, origin.takeIf { kind == NoteKind.Interpretation }) }
+    WritingSheet(title, hint, onClose, if (kind == NoteKind.Edited) dream.original else "", extra = source) { onSave(it, origin.takeIf { kind == NoteKind.Interpretation }) }
 }
 
 @Composable

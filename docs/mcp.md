@@ -19,7 +19,7 @@ W Claude Code: `claude mcp add --transport http atlas https://dreams-api.walczak
 | Narzędzie | |
 |---|---|
 | `journal_overview`, `search_dreams`, `read_dreams`, `read_waking_days` | Czyta: przegląd, szukanie, całe sny, samopoczucie |
-| `propose_additions` | Proponuje wersję poprawioną, interpretację, emocję, symbol |
+| `propose_additions` | Proponuje tytuł, wersję poprawioną, skojarzenie, refleksję, interpretację, emocję, symbol, powiązanie snów, podsumowanie miesiąca |
 | `propose_dreams`, `list_proposed_dreams` | Proponuje całe nowe sny i sprawdza, co się z nimi stało |
 | `search_reports`, `read_report_comments`, `report_idea_or_bug` | Zgłoszenia pomysłów i błędów aplikacji |
 | `attach_to_report`, `file_upload_address` | Zdjęcia i filmy do zgłoszenia |

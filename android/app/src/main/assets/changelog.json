@@ -22,5 +22,27 @@
       "Przed aktualizacją możesz zobaczyć, co się zmieni, albo odłożyć ją na później",
       "Po aktualizacji aplikacja potwierdza, że się udała"
     ]
+  },
+  {
+    "id": 3,
+    "date": "2027-01-02",
+    "title": "Rytuały, synchroniczności i historia symbolu",
+    "items": [
+      "Ja → Intencje i rytuały: pomysły, plany i wykonane rytuały z intencją, zdjęciami, emocjami i obserwacjami",
+      "Ja → Synchroniczności: sen lub przeczucie, późniejsze wydarzenie i liczba dni między nimi",
+      "Rytuały i synchroniczności możesz powiązać ze snami i symbolami",
+      "Atlas → symbol → Historia symbolu pokazuje po kolei sny, rytuały, spotkania na jawie i zmiany znaczenia"
+    ]
+  },
+  {
+    "id": 4,
+    "date": "2027-01-02",
+    "title": "Więcej propozycji od czatu",
+    "items": [
+      "Połączony czat może zaproponować tytuł snu, skojarzenie i refleksję z Twoich słów, powiązanie snów i podsumowanie miesiąca",
+      "Każdą propozycję możesz przyjąć, zmienić przed przyjęciem albo odrzucić",
+      "Interpretacje archiwalne i nowe są pokazane osobno",
+      "Dziennik → Kalendarz → Podsumowanie miesiąca: tu napiszesz własne i znajdziesz zapisane"
+    ]
   }
 ]

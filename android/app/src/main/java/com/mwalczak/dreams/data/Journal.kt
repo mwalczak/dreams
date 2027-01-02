@@ -1,8 +1,10 @@
 package com.mwalczak.dreams.data
 
 import java.text.Normalizer
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 
 /** Everything written down, without what was deleted. The screens read only this; [JournalStore] changes it. */
 data class Journal(
@@ -17,6 +19,12 @@ data class Journal(
     val proposals: Proposals = Proposals(),
     /** The server's versions of dreams that were changed in two places. */
     val conflicts: Map<String, Dream> = emptyMap(),
+    val rituals: List<Ritual> = emptyList(),
+    val synchronicities: List<Synchronicity> = emptyList(),
+    val ties: List<Tie> = emptyList(),
+    val photos: List<Photo> = emptyList(),
+    /** The ids of those whose content is on this phone. */
+    val photosHere: Set<String> = emptySet(),
 ) {
     /** The newest first; those of one day in the order they were written, the last one first. */
     val chronicle: List<Dream> = dreams.sortedWith(compareByDescending<Dream> { it.day }.thenByDescending { it.stamp.createdAt })
@@ -41,11 +49,38 @@ data class Journal(
     fun feelingsOf(checkIn: CheckIn) = feelings.filter { it.checkInId == checkIn.id }.sortedBy { it.position }
     fun elementsOf(dreamId: String) = elementsByDream[dreamId].orEmpty().sortedWith(compareBy({ it.kind }, { it.name }))
 
-    fun reflectionsOn(day: LocalDate) = notes.filter { it.kind == NoteKind.Reflection && it.dreamId == null && it.day == day }.sortedBy { it.stamp.createdAt }
+    fun reflectionsOn(day: LocalDate) = notes.filter { it.kind == NoteKind.Reflection && it.dreamId == null && it.aboutId == null && it.day == day }.sortedBy { it.stamp.createdAt }
     fun checkInOn(day: LocalDate) = checkIns.filter { it.day == day }.maxByOrNull { it.stamp.createdAt }
 
     /** The newest first, as meanings change. */
     fun meaningsOf(elementId: String) = notes.filter { it.kind == NoteKind.Meaning && it.elementId == elementId }.sortedByDescending { it.stamp.createdAt }
+    /** When the symbol was met in waking life. */
+    fun sightingsOf(elementId: String) = notes.filter { it.kind == NoteKind.Sighting && it.elementId == elementId }
+
+    fun summariesOf(month: YearMonth) = notes.filter { it.kind == NoteKind.Summary && YearMonth.from(it.day) == month }.sortedBy { it.stamp.createdAt }
+
+    fun ritual(id: String) = rituals.find { it.id == id }
+    fun synchronicity(id: String) = synchronicities.find { it.id == id }
+    /** About a ritual or a synchronicity, the oldest first; the same below. */
+    fun notesAbout(id: String, kind: NoteKind) = notes.filter { it.aboutId == id && it.kind == kind }.sortedBy { it.stamp.createdAt }
+    fun feelingsAbout(id: String) = feelings.filter { it.aboutId == id }.sortedBy { it.position }
+    fun photosOf(id: String) = photos.filter { it.aboutId == id }.sortedBy { it.stamp.createdAt }
+    private fun tied(id: String) = ties.filter { it.aboutId == id }.mapTo(HashSet()) { it.otherId }
+    fun dreamsTied(id: String) = tied(id).let { ids -> chronicle.filter { it.id in ids } }
+    fun elementsTied(id: String) = tied(id).let { ids -> elements.filter { it.id in ids } }.sortedWith(compareBy({ it.kind }, { it.name }))
+    fun ritualsTied(id: String) = tied(id).let { ids -> rituals.filter { it.id in ids } }
+    /** Those that the user connected with this dream, element or ritual. */
+    fun ritualsWith(otherId: String) = abouts(otherId).let { ids -> rituals.filter { it.id in ids } }
+    fun synchronicitiesWith(otherId: String) = abouts(otherId).let { ids -> synchronicities.filter { it.id in ids } }
+    private fun abouts(otherId: String) = ties.filter { it.otherId == otherId }.mapTo(HashSet()) { it.aboutId }
+
+    /** Where a symbol came up, in dreams, rituals and waking life, and how its meaning changed. The oldest first. */
+    fun historyOf(elementId: String): List<Moment> = (
+        dreamsWith(elementId).map { Moment.InDream(it) } + ritualsWith(elementId).map { Moment.InRitual(it) } +
+            synchronicitiesWith(elementId).map { Moment.InSynchronicity(it) } + sightingsOf(elementId).map { Moment.Awake(it) } +
+            meaningsOf(elementId).reversed().mapIndexed { i, it -> Moment.Meant(it, first = i == 0) }
+        ).sortedWith(compareBy({ it.day }, { it.writtenAt }))
+
     fun dreamsWith(elementId: String): List<Dream> {
         val ids = occurrences.filter { it.elementId == elementId }.mapTo(HashSet()) { it.dreamId }
         return chronicle.filter { it.id in ids }
@@ -68,6 +103,8 @@ data class Journal(
         val ids = links.mapNotNull { if (it.dreamId == dreamId) it.otherId else if (it.otherId == dreamId) it.dreamId else null }.toSet()
         return chronicle.filter { it.id in ids }
     }
+
+    fun linkOf(dreamId: String, otherId: String) = links.find { setOf(it.dreamId, it.otherId) == setOf(dreamId, otherId) }
 
     /** Other dreams with the same elements, and what they share: the reason is always shown. The most alike first. */
     fun alike(dreamId: String): List<Pair<Dream, List<Element>>> {
@@ -109,10 +146,27 @@ data class Proposals(
     val feelings: List<Feeling> = emptyList(),
     val occurrences: List<Occurrence> = emptyList(),
     val elements: List<Element> = emptyList(),
+    val links: List<DreamLink> = emptyList(),
 ) {
-    val byDream: Map<String, Int> = (notes.mapNotNull { it.dreamId } + feelings.mapNotNull { it.dreamId } + occurrences.map { it.dreamId }).groupingBy { it }.eachCount()
+    val byDream: Map<String, Int> = (notes.mapNotNull { it.dreamId } + feelings.mapNotNull { it.dreamId } + occurrences.map { it.dreamId } + links.map { it.dreamId }).groupingBy { it }.eachCount()
 
-    fun of(dreamId: String) = Proposals(notes.filter { it.dreamId == dreamId }, feelings.filter { it.dreamId == dreamId }, occurrences.filter { it.dreamId == dreamId }, elements)
+    fun of(dreamId: String) = Proposals(notes.filter { it.dreamId == dreamId }, feelings.filter { it.dreamId == dreamId }, occurrences.filter { it.dreamId == dreamId }, elements, links.filter { it.dreamId == dreamId })
+
+    /** Summaries by their months, the newest first. */
+    val summaries: Map<YearMonth, List<Note>> get() = notes.filter { it.kind == NoteKind.Summary }.groupBy { YearMonth.from(it.day) }.toSortedMap(reverseOrder())
+}
+
+/** One place in the history of a symbol. Without a date of its own it stands at the day it was written down. */
+sealed class Moment(day: LocalDate?, stamp: Stamp) {
+    val writtenAt: Instant = stamp.createdAt
+    val dated = day != null
+    val day: LocalDate = day ?: writtenAt.atZone(ZoneId.systemDefault()).toLocalDate()
+
+    class InDream(val dream: Dream) : Moment(dream.day, dream.stamp)
+    class InRitual(val ritual: Ritual) : Moment(ritual.day, ritual.stamp)
+    class InSynchronicity(val synchronicity: Synchronicity) : Moment(synchronicity.day, synchronicity.stamp)
+    class Awake(val note: Note) : Moment(note.day, note.stamp)
+    class Meant(val note: Note, val first: Boolean) : Moment(note.day, note.stamp)
 }
 
 enum class Period(val label: String, val days: Long?) { All("Cały czas", null), Week("7 dni", 7), Month("30 dni", 30), Year("Rok", 365) }

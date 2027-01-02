@@ -27,7 +27,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.view.drawToBitmap
+import com.mwalczak.dreams.data.DreamLink
 import com.mwalczak.dreams.data.Element
 import com.mwalczak.dreams.data.ElementKind
 import com.mwalczak.dreams.data.Everything
@@ -247,7 +249,7 @@ class ScreensTest {
         screen.onNodeWithText("2 propozycje od agenta").performScrollTo().performClick()
         await("Propozycje agenta AI")
         picture("17-propozycje")
-        screen.onNodeWithContentDescription("Przyjmij: Interpretacja, Może chodzi o ciszę.").performScrollTo().performClick()
+        screen.onNodeWithContentDescription("Przyjmij: Nowa interpretacja, Może chodzi o ciszę.").performScrollTo().performClick()
         screen.waitUntil(10_000) { store.journal.value!!.notesOf(dream.id, NoteKind.Interpretation).any { it.origin == Origin.Agent } }
         screen.onNodeWithContentDescription("Odrzuć: Symbol, zegar").performScrollTo().performClick()
         screen.waitUntil(10_000) { store.journal.value!!.toDecide.isEmpty() }
@@ -276,11 +278,17 @@ class ScreensTest {
         screen.onAllNodesWithText("Pokaż całość i dodatki (4)").onFirst().performClick()
         await("Odznacz to, czego nie chcesz")
         screen.onNodeWithText("Droga przez zmianę.").performClick()
+        screen.onNodeWithContentDescription("Zmień: Cień").performScrollTo().performClick()
+        await("Gotowe")
+        screen.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("Wędrowiec")
+        touch("Gotowe")
+        await("Wędrowiec")
         picture("21-nowy-sen-calosc")
         screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Przyjmij: Sad z latarniami"))
         screen.onNodeWithContentDescription("Przyjmij: Sad z latarniami").performClick()
         await("Dodano do dziennika: 1 sen.")
         assertEquals(setOf(1), server.decisions.single().accept.single().without.notes)
+        assertEquals(mapOf(0 to "Wędrowiec"), server.decisions.single().accept.single().edited.elements)
         screen.waitUntil(10_000) { store.journal.value!!.dreams.size == before + 1 }
 
         // All at once leaves those that look the same.
@@ -297,6 +305,124 @@ class ScreensTest {
         await("Nic nie czeka na Twoją decyzję.")
         assertEquals(listOf("p3"), server.decisions.last().reject)
     }
+
+    @Test
+    fun `a proposal can be changed, and a month summed up`() {
+        await("Biblioteka pod jeziorem")
+        val (dream, other) = store.journal.value!!.dreams.filter { it.title != null }.sortedByDescending { it.day }
+        val month = java.time.YearMonth.from(dream.day)
+        fun note(kind: NoteKind, text: String, origin: Origin = Origin.Agent) = Note(newId(), kind, dream.id, origin = origin, day = dream.day, text = text, proposed = true, stamp = Stamp(Instant.now()))
+        TestDreamsApp.insert(screen.activity, Everything(
+            notes = listOf(note(NoteKind.Title, "Księga"), note(NoteKind.Interpretation, "Droga w głąb", Origin.Archive), note(NoteKind.Association, "Zapach starych książek"), note(NoteKind.Summary, "Dużo wody.").copy(dreamId = null, day = month.atDay(1))),
+            links = listOf(DreamLink(newId(), dream.id, other.id, Stamp(Instant.now()), "W obu coś się otwiera.", proposed = true)),
+        ))
+        await("Podsumowanie: ")
+        screen.onNodeWithText("propozycja od agenta").performScrollTo()
+        picture("26-do-przejrzenia")
+        screen.onNodeWithText("propozycja od agenta").performClick()
+        await("Propozycje agenta AI")
+        picture("27-podsumowanie-miesiaca")
+        screen.onNodeWithContentDescription("Przyjmij: Podsumowanie miesiąca, Dużo wody.").performScrollTo().performClick()
+        screen.waitUntil(10_000) { store.journal.value!!.summariesOf(month).size == 1 }
+        screen.onNodeWithContentDescription("Wróć").performClick()
+
+        await("4 propozycje od agenta")
+        screen.onNodeWithText("4 propozycje od agenta").performScrollTo().performClick()
+        await("Interpretacja archiwalna")
+        picture("28-propozycje")
+        screen.onNodeWithContentDescription("Zmień: Tytuł, Księga").performScrollTo().performClick()
+        await("Przyjmij po zmianie")
+        screen.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("Pusta księga")
+        touch("Przyjmij po zmianie")
+        screen.waitUntil(10_000) { store.journal.value!!.dream(dream.id)!!.title == "Pusta księga" }
+        assertEquals(dream.original, store.journal.value!!.dream(dream.id)!!.original)
+        screen.onNode(hasContentDescription("Przyjmij: Powiązanie ze snem", substring = true)).performScrollTo().performClick()
+        await("W obu coś się otwiera.")
+    }
+
+    @Test
+    fun `a ritual is planned, done and seen in the history of a symbol`() {
+        await("Zapisz sen")
+        tab("Ja")
+        screen.onNodeWithText("Intencje i rytuały").performScrollTo().performClick()
+        await("Zaplanowane")
+        picture("29-rytualy")
+        touch("Nowy rytuał")
+        await("Intencja")
+        screen.onNodeWithText("Zapisz").assertIsNotEnabled()
+        screen.onAllNodes(hasSetTextAction()).onFirst().performTextInput("Kąpiel w ciszy")
+        touch("Wybierz sny")
+        await("Gotowe")
+        screen.onAllNodes(hasText("Biblioteka pod jeziorem") and hasClickAction()).onLast().performClick()
+        touch("Gotowe")
+        screen.onNode(hasText("woda") and hasClickAction()).performScrollTo().performClick()
+        screen.onNodeWithText("Powiązane sny").performScrollTo()
+        picture("30-rytual-formularz")
+        touch("Zapisz")
+        await("Oznacz jako wykonany dziś")
+        touch("Oznacz jako wykonany dziś")
+        await("Wykonanie: ")
+        screen.onNodeWithContentDescription("Dodaj: późniejsze obserwacje").performScrollTo().performClick()
+        await("Co widać po czasie?")
+        screen.onAllNodes(hasSetTextAction()).onLast().performTextInput("Lżejszy poranek")
+        screen.onAllNodesWithText("Zapisz").onLast().performClick()
+        await("Lżejszy poranek")
+        val ritual = store.journal.value!!.rituals.single { it.name == "Kąpiel w ciszy" }
+        runBlocking { store.addPhoto(ritual.id, jpeg()) }
+        screen.waitUntil(10_000) { screen.onAllNodes(hasContentDescription("Zdjęcie 1")).fetchSemanticsNodes().isNotEmpty() }
+        picture("31-rytual")
+
+        screen.onNode(hasText("woda") and hasClickAction()).performScrollTo().performClick()
+        await("Historia symbolu")
+        picture("32-symbol")
+        touch("Historia symbolu")
+        await("Zapisz spotkanie na jawie")
+        picture("33-historia-symbolu")
+        touch("Zapisz spotkanie na jawie")
+        await("Gdzie i jak się pojawia?")
+        screen.onAllNodes(hasSetTextAction()).onLast().performTextInput("Fontanna w parku")
+        screen.onNodeWithText("Zapisz").performScrollTo().performClick()
+        screen.waitUntil(10_000) { store.journal.value!!.notes.any { it.text == "Fontanna w parku" } }
+        screen.waitForIdle()
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Fontanna w parku"))
+    }
+
+    @Test
+    fun `a synchronicity tells how many days were between`() {
+        await("Zapisz sen")
+        tab("Ja")
+        screen.onNodeWithText("Synchroniczności").performScrollTo().performClick()
+        await("12 dni między nimi")
+        picture("34-synchronicznosci")
+        touch("Latarka na moście")
+        await("Alternatywne wyjaśnienia")
+        picture("35-synchronicznosc")
+        screen.onNodeWithText("Świeca przy oknie").performScrollTo()
+        screen.onNodeWithContentDescription("Zmień").performClick()
+        await("Co się wydarzyło?")
+        picture("36-synchronicznosc-formularz")
+        screen.onNodeWithContentDescription("Usuń datę: Sen lub przeczucie").performScrollTo().performClick()
+        touch("Zapisz")
+        await("Alternatywne wyjaśnienia")
+        assertEquals(null, store.journal.value!!.synchronicities.single().daysBetween)
+        screen.onNodeWithContentDescription("Usuń").performClick()
+        touch("Usuń")
+        await("Tu zapiszesz doświadczenia")
+        assertEquals(0, store.journal.value!!.notes.count { it.kind == NoteKind.Alternative })
+    }
+
+    @Test
+    fun `a photo is made small enough to keep`() {
+        val random = java.util.Random(1)
+        val noise = Bitmap.createBitmap(2400, 1800, Bitmap.Config.ARGB_8888).apply { setPixels(IntArray(2400 * 1800) { random.nextInt() or (0xFF shl 24) }, 0, 2400, 0, 0, 2400, 1800) }
+        val file = File(screen.activity.cacheDir, "noise.jpg").apply { outputStream().use { noise.compress(Bitmap.CompressFormat.JPEG, 95, it) } }
+        val small = com.mwalczak.dreams.ui.readPhoto(screen.activity.contentResolver, android.net.Uri.fromFile(file))
+        val picture = android.graphics.BitmapFactory.decodeByteArray(small, 0, small.size)
+        assertEquals(true, small.size <= 900_000 && picture.width in 200..1600)
+        assertEquals(4f / 3, picture.width.toFloat() / picture.height, .01f)
+    }
+
+    private fun jpeg() = java.io.ByteArrayOutputStream().also { Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7D9280.toInt()) }.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
 
     @Test
     fun `two versions of a dream wait for a choice`() {

@@ -2,12 +2,21 @@ package com.mwalczak.dreams.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
@@ -19,9 +28,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.mwalczak.dreams.data.ElementDraft
 import com.mwalczak.dreams.data.ElementKind
 import com.mwalczak.dreams.data.FeelingDraft
@@ -80,14 +92,61 @@ fun ElementPicker(journal: Journal, chosen: List<ElementDraft>, onChange: (List<
     }
 }
 
+/** A day that doesn't have to be given. */
+@Composable
+fun DayField(label: String, day: String?, today: LocalDate, future: Boolean = false, onChange: (String?) -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton({ picking = true }, Modifier.weight(1f, fill = false).heightIn(min = 48.dp)) {
+            Icon(Icons.Outlined.CalendarMonth, null, Modifier.padding(end = BESIDE))
+            Text("$label: ${day?.let(LocalDate::parse)?.near(today) ?: "nie podano"}")
+        }
+        if (day != null) IconButton({ onChange(null) }) { Icon(Icons.Outlined.Close, "Usuń datę: $label") }
+    }
+    if (picking) DayDialog(day?.let(LocalDate::parse) ?: today, today, { picking = false }, future) { onChange(it.toString()) }
+}
+
+/** Something to connect with: dreams or rituals, by their ids. */
+class Tieable(val id: String, val name: String, val about: String)
+
+@Composable
+fun TiePicker(title: String, all: List<Tieable>, chosen: Set<String>, onChange: (Set<String>) -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    Column {
+        Wrapped {
+            all.filter { it.id in chosen }.forEach { one ->
+                InputChip(
+                    true, { onChange(chosen - one.id) }, { Text(one.name, style = MaterialTheme.typography.bodyMedium) },
+                    Modifier.semantics { contentDescription = "Usuń: ${one.name}" }, trailingIcon = { Icon(Icons.Outlined.Close, null) },
+                )
+            }
+        }
+        if (all.isEmpty()) Quiet("Nie ma jeszcze czego wybrać.") else TextLink(title) { picking = true }
+    }
+    if (picking) Sheet(title, { picking = false }) {
+        Column {
+            all.forEach { one ->
+                Row(
+                    Modifier.fillMaxWidth().toggleable(one.id in chosen, role = Role.Checkbox) { onChange(if (it) chosen + one.id else chosen - one.id) }.heightIn(min = 56.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                ) {
+                    Checkbox(one.id in chosen, null)
+                    Column { Text(one.name, style = MaterialTheme.typography.bodyLarge); Quiet(one.about) }
+                }
+            }
+        }
+        Button({ picking = false }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Gotowe") }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DayDialog(day: LocalDate, today: LocalDate, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
+fun DayDialog(day: LocalDate, today: LocalDate, onClose: () -> Unit, future: Boolean = false, onPick: (LocalDate) -> Unit) {
     // The picker counts days in UTC.
     fun millis(day: LocalDate) = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
     val state = rememberDatePickerState(millis(day), selectableDates = object : SelectableDates {
-        override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= millis(today)
-        override fun isSelectableYear(year: Int) = year <= today.year
+        override fun isSelectableDate(utcTimeMillis: Long) = future || utcTimeMillis <= millis(today)
+        override fun isSelectableYear(year: Int) = future || year <= today.year
     })
     DatePickerDialog(
         onClose,

@@ -175,7 +175,7 @@ fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.(
 
 /** For writing one text. [extra] is shown above the button. */
 @Composable
-fun WritingSheet(title: String, hint: String, onClose: () -> Unit, start: String = "", extra: @Composable ColumnScope.() -> Unit = {}, onSave: (String) -> Unit) {
+fun WritingSheet(title: String, hint: String, onClose: () -> Unit, start: String = "", save: String = "Zapisz", extra: @Composable ColumnScope.() -> Unit = {}, onSave: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf(start) }
     Sheet(title, onClose) {
         OutlinedTextField(
@@ -183,7 +183,7 @@ fun WritingSheet(title: String, hint: String, onClose: () -> Unit, start: String
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
         )
         extra()
-        Button({ onSave(text); onClose() }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = text.isNotBlank()) { Text("Zapisz") }
+        Button({ onSave(text); onClose() }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = text.isNotBlank()) { Text(save) }
     }
 }
 

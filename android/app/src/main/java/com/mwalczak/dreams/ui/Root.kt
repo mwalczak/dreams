@@ -38,6 +38,7 @@ import com.mwalczak.dreams.data.Sync
 import com.mwalczak.dreams.update.News
 import com.mwalczak.dreams.update.UpdateNotice
 import com.mwalczak.dreams.update.Updater
+import java.time.YearMonth
 import kotlin.reflect.KClass
 import kotlinx.serialization.Serializable
 
@@ -53,6 +54,15 @@ import kotlinx.serialization.Serializable
 @Serializable data class EmotionRoute(val name: String)
 @Serializable data class ModuleRoute(val module: Module)
 @Serializable object SettingsRoute
+@Serializable data class MonthRoute(val month: String)
+@Serializable data class HistoryRoute(val id: String)
+@Serializable object RitualsRoute
+@Serializable data class RitualRoute(val id: String)
+/** A new one, or changing the one with [id]; the same below. */
+@Serializable data class RitualFormRoute(val id: String? = null)
+@Serializable object SynchronicitiesRoute
+@Serializable data class SynchronicityRoute(val id: String)
+@Serializable data class SynchronicityFormRoute(val id: String? = null)
 @Serializable object ChatsRoute
 @Serializable object ProposedDreamsRoute
 
@@ -96,14 +106,40 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, 
         // Reading takes a moment; an empty journal must not be shown in the meantime.
         val all = journal ?: return@Scaffold Box(Modifier.fillMaxSize())
         fun open(id: String) = nav.navigate(DreamRoute(id))
+        fun openRitual(id: String) = nav.navigate(RitualRoute(id))
+        fun openSynchronicity(id: String) = nav.navigate(SynchronicityRoute(id))
+        fun openMonth(month: YearMonth) = nav.navigate(MonthRoute(month.toString()))
+        fun openElement(id: String) = nav.navigate(ElementRoute(id))
         NavHost(nav, TodayRoute, Modifier.padding(inner).consumeWindowInsets(inner)) {
-            composable<TodayRoute> { TodayScreen(all, store, synced.proposed, { nav.navigate(ProposedDreamsRoute) }, { nav.navigate(DreamFormRoute(kind = it)) }, ::open) }
-            composable<JournalRoute> { JournalScreen(all, { nav.navigate(DreamFormRoute(day = it?.toString())) }, ::open) }
+            composable<TodayRoute> { TodayScreen(all, store, synced.proposed, { nav.navigate(ProposedDreamsRoute) }, ::openMonth, { nav.navigate(DreamFormRoute(kind = it)) }, ::open) }
+            composable<JournalRoute> { JournalScreen(all, { nav.navigate(DreamFormRoute(day = it?.toString())) }, ::openMonth, ::open) }
             composable<AtlasRoute> { AtlasScreen(all, { nav.navigate(ElementRoute(it)) }, { nav.navigate(EmotionRoute(it)) }, ::open) }
-            composable<MeRoute> { MeScreen({ nav.navigate(ModuleRoute(it)) }, { nav.navigate(SettingsRoute) }) }
+            composable<MeRoute> { MeScreen({
+                nav.navigate(when (it) { Module.Intentions -> RitualsRoute; Module.Synchronicities -> SynchronicitiesRoute; else -> ModuleRoute(it) })
+            }, { nav.navigate(SettingsRoute) }) }
             composable<DreamRoute> {
-                DreamScreen(it.toRoute<DreamRoute>().id, all, store, nav::popBackStack, { id -> nav.navigate(DreamFormRoute(id)) }, ::open, { id -> nav.navigate(ElementRoute(id)) }, { name -> nav.navigate(EmotionRoute(name)) })
+                DreamScreen(it.toRoute<DreamRoute>().id, all, store, nav::popBackStack, { id -> nav.navigate(DreamFormRoute(id)) }, ::open, { id -> nav.navigate(ElementRoute(id)) }, { name -> nav.navigate(EmotionRoute(name)) }, ::openRitual, ::openSynchronicity)
             }
+            composable<MonthRoute> { MonthScreen(YearMonth.parse(it.toRoute<MonthRoute>().month), all, store, nav::popBackStack) }
+            composable<RitualsRoute> { RitualsScreen(all, nav::popBackStack, { nav.navigate(RitualFormRoute()) }, ::openRitual) }
+            composable<RitualRoute> {
+                val id = it.toRoute<RitualRoute>().id
+                RitualScreen(id, all, store, nav::popBackStack, { nav.navigate(RitualFormRoute(id)) }, ::open, ::openElement, ::openSynchronicity)
+            }
+            composable<RitualFormRoute> { here ->
+                val old = here.toRoute<RitualFormRoute>().id
+                RitualForm(old, all, store, nav::popBackStack) { nav.popBackStack(); if (old == null) openRitual(it) }
+            }
+            composable<SynchronicitiesRoute> { SynchronicitiesScreen(all, nav::popBackStack, { nav.navigate(SynchronicityFormRoute()) }, ::openSynchronicity) }
+            composable<SynchronicityRoute> {
+                val id = it.toRoute<SynchronicityRoute>().id
+                SynchronicityScreen(id, all, store, nav::popBackStack, { nav.navigate(SynchronicityFormRoute(id)) }, ::open, ::openElement, ::openRitual)
+            }
+            composable<SynchronicityFormRoute> { here ->
+                val old = here.toRoute<SynchronicityFormRoute>().id
+                SynchronicityForm(old, all, store, nav::popBackStack) { nav.popBackStack(); if (old == null) openSynchronicity(it) }
+            }
+            composable<HistoryRoute> { HistoryScreen(it.toRoute<HistoryRoute>().id, all, store, nav::popBackStack, ::open, ::openRitual, ::openSynchronicity) }
             composable<DreamFormRoute> { here ->
                 val route = here.toRoute<DreamFormRoute>()
                 DreamForm(route, all, store, nav::popBackStack) { id ->
@@ -111,7 +147,10 @@ fun Root(store: JournalStore, sync: Sync, settings: Settings, updater: Updater, 
                     if (route.id == null) open(id)
                 }
             }
-            composable<ElementRoute> { ElementScreen(it.toRoute<ElementRoute>().id, all, store, nav::popBackStack, ::open) }
+            composable<ElementRoute> {
+                val id = it.toRoute<ElementRoute>().id
+                ElementScreen(id, all, store, nav::popBackStack, { nav.navigate(HistoryRoute(id)) }, ::open)
+            }
             composable<EmotionRoute> { EmotionScreen(it.toRoute<EmotionRoute>().name, all, nav::popBackStack, ::open) }
             composable<ModuleRoute> { ModuleScreen(it.toRoute<ModuleRoute>().module, nav::popBackStack) }
             composable<SettingsRoute> { SettingsScreen(settings, sync, updater, news, updateNotice, { nav.navigate(ChatsRoute) }, nav::popBackStack) }

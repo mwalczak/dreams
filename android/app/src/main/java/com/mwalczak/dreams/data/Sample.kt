@@ -100,6 +100,16 @@ private class SampleWriter(private val today: LocalDate, private val zone: ZoneI
 
         val yesterday = CheckIn(newId(), today.minusDays(1), Mood.Calm, Stamp(at(today.minusDays(1), 8))).also(checkIns::add)
         feelings += Feeling(newId(), null, yesterday.id, Phase.Awake, "spokój", Intensity.Clear, 0, yesterday.stamp)
-        return Everything(dreams, notes, feelings, checkIns, elements, occurrences, links)
+
+        val written = Stamp(at(today.minusDays(2), 20))
+        val candle = Ritual(newId(), "Świeca przy oknie", "Zapalam świecę i przez chwilę patrzę na wodę w misce.", "Zamknąć miniony rok spokojnie.", RitualStatus.Done, today.minusDays(4), today.minusDays(2), written)
+        val letter = Ritual(newId(), "List do siebie", "", "Zapisać, co chcę zabrać dalej.", RitualStatus.Planned, null, today.plusDays(5), written)
+        feelings += Feeling(newId(), null, null, Phase.Awake, "spokój", Intensity.Strong, 0, written, aboutId = candle.id)
+        notes += Note(newId(), NoteKind.Observation, day = today, text = "Dwa dni później nadal śpię spokojniej.", stamp = Stamp(at(today, 7)), aboutId = candle.id)
+        notes += Note(newId(), NoteKind.Sighting, elementId = water, day = today.minusDays(6), text = "Zalana piwnica u sąsiadki. Pomagałam nosić wiadra.", stamp = Stamp(at(today.minusDays(6), 18)))
+        val lantern = Synchronicity(newId(), "Latarka na moście", "Dwa tygodnie po śnie o moście zabrakło prądu i siostra przyszła po mnie z latarką.", today.minusDays(14), today.minusDays(2), written)
+        notes += Note(newId(), NoteKind.Alternative, day = today.minusDays(2), text = "Siostra zawsze nosi latarkę, więc to mógł być przypadek.", stamp = written, aboutId = lantern.id)
+        val ties = listOf(candle.id to library, candle.id to water, lantern.id to river, lantern.id to candle.id, lantern.id to element(ElementKind.Symbol, "światło").id).map { (about, other) -> Tie(newId(), about, other, written) }
+        return Everything(dreams, notes, feelings, checkIns, elements, occurrences, links, listOf(candle, letter), listOf(lantern), ties)
     }
 }

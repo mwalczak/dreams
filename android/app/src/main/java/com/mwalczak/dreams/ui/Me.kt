@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lightbulb
@@ -47,6 +48,7 @@ enum class Module(val title: String, val about: String, val icon: ImageVector) {
     Code("Kod duszy", "Osobiste zestawienie ważnych dla Ciebie znaków", Icons.Outlined.Fingerprint),
     Insights("Wewnętrzne odkrycia", "Myśli, do których chcesz wracać", Icons.Outlined.Lightbulb),
     Intentions("Intencje i rytuały", "To, co chcesz pielęgnować", Icons.Outlined.Spa),
+    Synchronicities("Synchroniczności", "Sny i przeczucia, które spotkały się z wydarzeniami", Icons.Outlined.AllInclusive),
     Library("Biblioteka wiedzy", "Książki i notatki z lektur", Icons.Outlined.LocalLibrary),
 }
 

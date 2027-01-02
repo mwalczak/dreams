@@ -19,6 +19,7 @@ import com.mwalczak.dreams.data.Phase
 import com.mwalczak.dreams.data.Problem
 import com.mwalczak.dreams.data.Pulled
 import com.mwalczak.dreams.data.Pushed
+import com.mwalczak.dreams.data.RitualDraft
 import com.mwalczak.dreams.data.Secrets
 import com.mwalczak.dreams.data.Sync
 import com.mwalczak.dreams.data.WireRecord
@@ -67,6 +68,7 @@ internal class FakeServer : Dispatcher() {
     val decisions = mutableListOf<Decisions>()
     /** The ids of connected chats. */
     val chats = mutableListOf<String>()
+    val photos = mutableMapOf<String, ByteArray>()
     /** Runs once, after a push was taken in and before the phone hears of it. */
     var meanwhile: () -> Unit = {}
 
@@ -94,6 +96,11 @@ internal class FakeServer : Dispatcher() {
             path == "/v1/dream-proposals" -> {
                 val rest = proposed.entries.dropWhile { request.url.queryParameter("after") != null && it.key != request.url.queryParameter("after") }.drop(if (request.url.queryParameter("after") != null) 1 else 0)
                 answer("""{"items":${JsonArray(rest.take(2).map { it.value })},"more":${rest.size > 2}}""")
+            }
+            path.startsWith("/v1/photos/") -> {
+                val id = path.substringAfterLast('/')
+                if (request.method == "PUT") { if (records[id]?.deletedAt == null && id in records) photos[id] = request.body!!.toByteArray(); MockResponse(204) }
+                else photos[id]?.let { MockResponse.Builder().body(okio.Buffer().write(it)).build() } ?: MockResponse(404)
             }
             path != "/v1/sync" -> MockResponse(204)
             request.method == "GET" -> {
@@ -250,6 +257,8 @@ class SyncTest {
         same(a.first, b.first)
         assertNull(b.first.journal().dream(id))
 
+        rituals(a.first, a.second, b.first, b.second)
+
         // A chat proposes whole dreams, and they come to both phones when accepted on one.
         val (one, two) = listOf("Sad z latarniami", "Pociąg bez okien").mapIndexed { i, title ->
             proposedDream("$i", title, "Tekst: $title").second.jsonObject.run { JsonObject(getValue("entry").jsonObject + mapOf("source" to getValue("source"), "external_id" to getValue("external_id"))) }
@@ -268,6 +277,44 @@ class SyncTest {
         assertEquals(listOf(NoteKind.Edited), b.first.journal().run { NoteKind.entries.filter { notesOf(dream.id, it).isNotEmpty() } })
         assertEquals(listOf("Cień"), b.first.journal().elementsOf(dream.id).map { it.name })
         assertEquals(0, a.second.state.value.proposed)
+    }
+
+    @Test
+    fun `rituals and their photos come to the other phone`() = runBlocking {
+        val a = Phone().signIn()
+        val b = Phone().signIn()
+        rituals(a, a.sync, b, b.sync)
+        assertTrue(server.photos.isNotEmpty())
+    }
+
+    private suspend fun rituals(a: Phone, sendA: Sync, b: Phone, sendB: Sync) {
+        suspend fun Sync.go() { run(); assertNull(state.value.problem) }
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2, 3)
+        val id = a.store.save(RitualDraft(name = "Świeca", intention = "Spokój"))
+        a.store.addPhoto(id, jpeg)
+        assertTrue(a.waiting() >= 3)
+        sendA.go()
+        assertEquals(0, a.waiting())
+        sendB.go()
+        same(a, b)
+        val photo = b.journal().photosOf(id).single()
+        assertTrue(jpeg.contentEquals(b.store.photo(photo.id)))
+
+        // Changed in two places: the words that lose stay as a note.
+        a.store.save(RitualDraft.of(a.journal(), a.journal().ritual(id)!!).copy(intention = "Cisza"))
+        b.store.save(RitualDraft.of(b.journal(), b.journal().ritual(id)!!).copy(intention = "Odwaga"))
+        sendA.go()
+        sendB.go()
+        sendA.go()
+        same(a, b)
+        assertEquals("Cisza", b.journal().ritual(id)!!.intention)
+        assertTrue(a.journal().notesAbout(id, NoteKind.Reflection).single().text.contains("Odwaga"))
+
+        b.store.deletePhoto(photo.id)
+        sendB.go()
+        sendA.go()
+        same(a, b)
+        assertNull(a.store.photo(photo.id))
     }
 
     @Test

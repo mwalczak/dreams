@@ -9,6 +9,7 @@ import kotlinx.serialization.SerializationException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Something the user should know, in words for them. It never holds anything from the journal. */
@@ -55,7 +56,12 @@ class Api(private val url: String) {
     suspend fun signOut(token: String) { call("POST", "/v1/auth/sign-out", token) }
 
     suspend fun push(token: String, records: List<WireRecord>): Pushed = wire.decodeFromString(call("POST", "/v1/sync", token, wire.encodeToString(Records(records))))
-    suspend fun pull(token: String, since: Long): Pulled = wire.decodeFromString(call("GET", "/v1/sync?since=$since", token))
+    suspend fun pull(token: String, since: Long): Pulled = wire.decodeFromString(call("GET", "/v1/sync?since=$since&format=2", token))
+
+    /** False when the server doesn't know the photo, or not any more. */
+    suspend fun sendPhoto(token: String, id: String, jpeg: ByteArray): Boolean = exchange("PUT", "/v1/photos/$id", token, jpeg.toRequestBody("image/jpeg".toMediaType()), true) != null
+    /** Null when it isn't there. */
+    suspend fun photo(token: String, id: String): ByteArray? = exchange("GET", "/v1/photos/$id", token, null, true)
 
     suspend fun chats(token: String): List<Chat> = wire.decodeFromString(call("GET", "/v1/me/connections", token))
     /** Ends the chat's access at once. */
@@ -67,17 +73,21 @@ class Api(private val url: String) {
         wire.decodeFromString<ProposedPage>(call("GET", "/v1/dream-proposals?limit=100" + after?.let { "&after=$it" }.orEmpty(), token)).checked()
     suspend fun decide(token: String, decisions: Decisions) { call("POST", "/v1/dream-proposals/decisions", token, wire.encodeToString(decisions)) }
 
-    private suspend fun call(method: String, path: String, token: String? = null, body: String? = null): String = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(url + path)
-            .method(method, if (method == "GET") null else body.orEmpty().toRequestBody("application/json".toMediaType()))
+    private suspend fun call(method: String, path: String, token: String? = null, body: String? = null): String =
+        exchange(method, path, token, if (method == "GET") null else body.orEmpty().toRequestBody("application/json".toMediaType()), false)!!.decodeToString()
+
+    /** The answer, or null when there is nothing there and that is [expected]. */
+    private suspend fun exchange(method: String, path: String, token: String?, body: RequestBody?, expected: Boolean): ByteArray? = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(url + path).method(method, body)
         if (token != null) request.header("Authorization", "Bearer $token")
         val (status, answer) = try {
-            http.newCall(request.build()).execute().use { it.code to it.body.string() }
+            http.newCall(request.build()).execute().use { it.code to it.body.bytes() }
         } catch (_: IOException) {
             throw Offline()
         }
         when {
             status in 200..299 -> answer
+            status == 404 && expected -> null
             status == 401 && token != null -> throw SignedOut()
             status == 401 -> throw Problem("Serwer nie potwierdził logowania. Spróbuj ponownie.")
             status == 403 -> throw Problem("To konto nie ma dostępu do tego dziennika.")
