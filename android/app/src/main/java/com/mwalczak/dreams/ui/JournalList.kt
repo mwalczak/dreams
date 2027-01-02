@@ -13,21 +13,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +63,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mwalczak.dreams.data.Dream
 import com.mwalczak.dreams.data.DreamFilter
 import com.mwalczak.dreams.data.ElementKind
@@ -85,7 +90,7 @@ fun JournalScreen(journal: Journal, onAdd: (LocalDate?) -> Unit, onMonth: (YearM
     var day by rememberSaveable { mutableStateOf(today) }
     val found = remember(journal, filter, today) { journal.find(filter, today) }
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 104.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (calendar) EDGE else 128.dp)) {
             item {
                 Column(Modifier.padding(horizontal = EDGE).padding(top = EDGE), Arrangement.spacedBy(BESIDE)) {
                     ScreenTitle("Dziennik")
@@ -109,7 +114,10 @@ fun JournalScreen(journal: Journal, onAdd: (LocalDate?) -> Unit, onMonth: (YearM
                 item { Month(month, day, today, found, { month = it }) { day = it } }
                 item {
                     Column(Modifier.padding(horizontal = EDGE).padding(top = GROUPS), Arrangement.spacedBy(NEAR)) {
-                        MonthInNumbers(month, found)
+                        Button({ onAdd(day.takeIf { it <= today }) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = Pebble) {
+                            Icon(Icons.Outlined.Add, null)
+                            Text("Zapisz sen", Modifier.padding(start = BESIDE))
+                        }
                         if (found.size < journal.dreams.size) Quiet("Tylko z wpisów, które pasują do wyszukiwania.")
                         TextLink("Podsumowanie miesiąca") { onMonth(month) }
                     }
@@ -132,8 +140,9 @@ fun JournalScreen(journal: Journal, onAdd: (LocalDate?) -> Unit, onMonth: (YearM
                 }
             }
         }
-        ExtendedFloatingActionButton(
-            { onAdd(day.takeIf { calendar && it <= today }) }, Modifier.align(Alignment.BottomEnd).padding(GROUPS), shape = Pebble,
+        // Over the calendar it would hide days, so there it stands below them.
+        if (!calendar) ExtendedFloatingActionButton(
+            { onAdd(null) }, Modifier.align(Alignment.BottomEnd).padding(GROUPS), shape = Pebble,
             containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
         ) {
             Icon(Icons.Outlined.Add, null)
@@ -148,20 +157,67 @@ private val WEEKDAYS = listOf("pn", "wt", "śr", "cz", "pt", "sb", "nd")
 @Composable
 private fun Month(month: YearMonth, chosen: LocalDate, today: LocalDate, dreams: List<Dream>, onMonth: (YearMonth) -> Unit, onDay: (LocalDate) -> Unit) {
     val byDay = remember(dreams) { dreams.groupBy { it.day } }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    if (picking) MonthDialog(month, YearMonth.from(today), { picking = false }, onMonth)
     Column(Modifier.padding(horizontal = GROUPS).padding(top = BESIDE)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton({ onMonth(month.minusMonths(1)) }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Poprzedni miesiąc") }
-            Text(month.named(), Modifier.weight(1f).semantics { heading() }, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
+            Column(
+                Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Wybierz miesiąc i rok", role = Role.Button) { picking = true }.heightIn(min = 48.dp).padding(vertical = NEAR),
+                Arrangement.Center, Alignment.CenterHorizontally,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(month.named(), Modifier.weight(1f, fill = false).semantics { heading() }, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
+                    Icon(Icons.Outlined.ArrowDropDown, null)
+                }
+                val numbers = remember(month, dreams) { MonthNumbers.of(month, dreams) }
+                Text(
+                    if (numbers.dreams == 0) "bez zapisanych snów" else dreams(numbers.dreams) + " · " + nights(numbers.nights),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+                )
+            }
             IconButton({ onMonth(month.plusMonths(1)) }, enabled = month < YearMonth.from(today)) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Następny miesiąc") }
         }
-        Row { WEEKDAYS.forEach { Text(it, Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium) } }
+        Row(Modifier.padding(vertical = NEAR)) { WEEKDAYS.forEach { Text(it, Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium) } }
         weeksOf(month).forEach { week -> Row { week.forEach { day -> Box(Modifier.weight(1f)) { if (day != null) Day(day, day == chosen, day == today, day > today, byDay[day].orEmpty()) { onDay(day) } } } } }
     }
 }
 
+/** Any month up to [last]. */
+@Composable
+private fun MonthDialog(chosen: YearMonth, last: YearMonth, onClose: () -> Unit, onMonth: (YearMonth) -> Unit) {
+    var year by rememberSaveable { mutableStateOf(chosen.year) }
+    AlertDialog(
+        onClose, { TextButton(onClose) { Text("Anuluj") } },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ year-- }) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Poprzedni rok") }
+                Text("$year", Modifier.weight(1f).semantics { heading() }, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
+                IconButton({ year++ }, enabled = year < last.year) { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Następny rok") }
+            }
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                (1..12).chunked(2).forEach { pair ->
+                    Row {
+                        pair.forEach {
+                            val month = YearMonth.of(year, it)
+                            val colors = MaterialTheme.colorScheme
+                            TextButton(
+                                { onMonth(month); onClose() }, Modifier.weight(1f).heightIn(min = 48.dp).semantics { selected = month == chosen }, enabled = month <= last,
+                                colors = if (month == chosen) ButtonDefaults.textButtonColors(colors.secondaryContainer, colors.onSecondaryContainer) else ButtonDefaults.textButtonColors(),
+                            ) { Text(month.alone()) }
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
 /**
- * A green frame for a night with a dream, with their number when there are more; a dashed grey one for "I don't remember";
- * a full circle for the chosen day and an amber dot for today.
+ * A full frame for a night with a dream, with their number in a small circle when there are more; a dashed grey one for
+ * "I don't remember"; a full circle for the chosen day and a soft ground for today.
  */
 @Composable
 private fun Day(day: LocalDate, chosen: Boolean, today: Boolean, future: Boolean, dreams: List<Dream>, onClick: () -> Unit) {
@@ -169,23 +225,24 @@ private fun Day(day: LocalDate, chosen: Boolean, today: Boolean, future: Boolean
     val remembered = dreams.count { it.kind == EntryKind.Dream }
     val about = listOfNotNull(day.dayAndMonth(), "dziś".takeIf { today }, dreams(remembered).takeIf { remembered > 0 }, "nie pamiętam snu".takeIf { dreams.size > remembered })
     val frame = when {
-        remembered > 0 -> Modifier.border(2.dp, Sage, MaterialTheme.shapes.small)
-        dreams.isNotEmpty() -> Modifier.dashed(colors.outline)
+        remembered > 0 -> Modifier.border(2.dp, colors.primary, MaterialTheme.shapes.small)
+        dreams.isNotEmpty() -> Modifier.dashed(colors.onSurfaceVariant)
         else -> Modifier
     }
     Box(
-        Modifier.fillMaxWidth().padding(3.dp).clip(MaterialTheme.shapes.small).then(frame)
+        Modifier.fillMaxWidth().padding(2.dp).clip(MaterialTheme.shapes.small).then(if (today) Modifier.background(colors.primaryContainer) else Modifier).then(frame)
             .clickable(enabled = !future, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = about.joinToString(", "); selected = chosen }
-            .heightIn(min = 54.dp),
+            .heightIn(min = 50.dp),
         Alignment.Center,
     ) {
-        Box(Modifier.defaultMinSize(34.dp, 34.dp).then(if (chosen) Modifier.background(colors.primary, CircleShape) else Modifier), Alignment.Center) {
-            val ink = when { chosen -> colors.onPrimary; future -> colors.onSurfaceVariant.copy(alpha = .5f); else -> colors.onSurface }
-            Text("${day.dayOfMonth}", color = ink, style = MaterialTheme.typography.bodyLarge)
+        Box(Modifier.defaultMinSize(28.dp, 28.dp).then(if (chosen) Modifier.background(colors.primary, CircleShape) else Modifier), Alignment.Center) {
+            val ink = when { chosen -> colors.onPrimary; future -> colors.onSurfaceVariant.copy(alpha = .5f); today -> colors.onPrimaryContainer; else -> colors.onSurface }
+            Text("${day.dayOfMonth}", color = ink, style = MaterialTheme.typography.bodyMedium)
         }
-        if (remembered > 1) Text("$remembered", Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 5.dp), colors.primary, style = MaterialTheme.typography.labelSmall)
-        if (today) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(6.dp).background(Amber, CircleShape))
+        if (remembered > 1) Box(
+            Modifier.align(Alignment.TopEnd).padding(3.dp).background(if (today) colors.primaryContainer else colors.background, CircleShape).padding(1.dp).defaultMinSize(14.dp, 14.dp).background(colors.primary, CircleShape), Alignment.Center,
+        ) { Text("$remembered", color = colors.onPrimary, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp)) }
     }
 }
 
@@ -202,7 +259,7 @@ fun MonthInNumbers(month: YearMonth, dreams: List<Dream>, modifier: Modifier = M
     Row(modifier.fillMaxWidth(), Arrangement.spacedBy(GROUPS)) {
         listOf(
             numbers.dreams to dreams(numbers.dreams).substringAfter(' '),
-            numbers.nights to counted(numbers.nights, "noc ze snem", "noce ze snami", "nocy ze snami").substringAfter(' '),
+            numbers.nights to nights(numbers.nights).substringAfter(' '),
             numbers.forgotten to counted(numbers.forgotten, "noc bez zapamiętanego snu", "noce bez zapamiętanego snu", "nocy bez zapamiętanego snu").substringAfter(' '),
         ).forEach { (number, what) ->
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {

@@ -25,13 +25,18 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.core.view.drawToBitmap
+import com.mwalczak.dreams.data.Dream
 import com.mwalczak.dreams.data.DreamLink
 import com.mwalczak.dreams.data.Element
 import com.mwalczak.dreams.data.ElementKind
+import com.mwalczak.dreams.data.EntryKind
 import com.mwalczak.dreams.data.Everything
 import com.mwalczak.dreams.data.Note
 import com.mwalczak.dreams.data.NoteKind
@@ -39,10 +44,14 @@ import com.mwalczak.dreams.data.Occurrence
 import com.mwalczak.dreams.data.Origin
 import com.mwalczak.dreams.data.Stamp
 import com.mwalczak.dreams.data.newId
+import com.mwalczak.dreams.ui.named
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -409,6 +418,35 @@ class ScreensTest {
         touch("Usuń")
         await("Tu zapiszesz doświadczenia")
         assertEquals(0, store.journal.value!!.notes.count { it.kind == NoteKind.Alternative })
+    }
+
+    @Test
+    fun `any month is a few taps away and the button hides nothing`() {
+        await("Biblioteka pod jeziorem")
+        // Two dreams of one night, last on a list, in a month of six rows.
+        val day = LocalDate.of(2026, 8, 31)
+        TestDreamsApp.insert(screen.activity, Everything(dreams = (1..3).map { Dream("sierpien-$it", if (it < 3) EntryKind.Dream else EntryKind.NotRemembered, null, if (it < 3) day else day.minusDays(1), title = "Zmyślony sierpień $it", original = "", stamp = Stamp(Instant.EPOCH)) }))
+        tab("Dziennik")
+        await("Szukaj we wpisach")
+        screen.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Zmyślony sierpień 3"))
+        screen.onNode(hasScrollToNodeAction()).performTouchInput { repeat(3) { swipeUp() } }
+        picture("37-koniec-listy")
+        assertTrue(screen.onNodeWithText("Zmyślony sierpień 3").fetchSemanticsNode().boundsInRoot.bottom < screen.onNodeWithText("Zapisz sen").fetchSemanticsNode().boundsInRoot.top)
+
+        screen.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
+        touch("Kalendarz")
+        val now = YearMonth.now()
+        screen.onNodeWithText(now.named(), substring = true).performClick()
+        await("Anuluj")
+        repeat(now.year - 2026) { screen.onNodeWithContentDescription("Poprzedni rok").performClick() }
+        picture("38-wybor-miesiaca", "Anuluj")
+        touch("sierpień")
+        await("Sierpień 2026")
+        await("2 sny · 1 noc ze snem")
+        screen.onNodeWithContentDescription("31 sierpnia, 2 sny").performClick()
+        picture("39-kalendarz-sierpien")
+        val days = screen.onNodeWithContentDescription("31 sierpnia, 2 sny").fetchSemanticsNode().boundsInRoot
+        assertTrue(days.bottom < screen.onNodeWithText("Zapisz sen").fetchSemanticsNode().boundsInRoot.top)
     }
 
     @Test

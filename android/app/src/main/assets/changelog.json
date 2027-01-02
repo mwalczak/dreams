@@ -44,5 +44,17 @@
       "Interpretacje archiwalne i nowe są pokazane osobno",
       "Dziennik → Kalendarz → Podsumowanie miesiąca: tu napiszesz własne i znajdziesz zapisane"
     ]
+  },
+  {
+    "id": 5,
+    "date": "2027-01-02",
+    "title": "Wygodniejszy kalendarz",
+    "items": [
+      "Dotknij nazwy miesiąca, żeby wybrać dowolny miesiąc i rok",
+      "Liczba snów jest w małym kółku, z odstępem od ramki i numeru dnia",
+      "Pod nazwą miesiąca widać liczbę snów i nocy ze snami",
+      "Dzisiejszy dzień ma delikatne tło, a ramki są bliższe kwadratom",
+      "„Zapisz sen” stoi pod kalendarzem i nie zasłania dni, a na liście ostatni wpis da się przewinąć ponad przycisk"
+    ]
   }
 ]

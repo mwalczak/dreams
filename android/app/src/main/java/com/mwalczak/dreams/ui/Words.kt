@@ -13,6 +13,7 @@ private val DAY = pattern("d MMMM")
 private val DAY_YEAR = pattern("d MMMM yyyy")
 private val WEEKDAY = pattern("EEEE")
 private val MONTH = pattern("LLLL yyyy")
+private val MONTH_ALONE = pattern("LLLL")
 private val SHORT = pattern("d MMM")
 
 fun java.time.Instant.day(): LocalDate = atZone(java.time.ZoneId.systemDefault()).toLocalDate()
@@ -21,6 +22,8 @@ fun LocalDate.dayAndMonth(): String = format(DAY)
 fun LocalDate.short(): String = format(SHORT)
 fun LocalDate.weekday(): String = format(WEEKDAY)
 fun java.time.YearMonth.named(): String = format(MONTH).replaceFirstChar { it.titlecase(POLISH) }
+/** Without the year. */
+fun java.time.YearMonth.alone(): String = format(MONTH_ALONE)
 
 /** "dziś", "wczoraj" or the date. */
 fun LocalDate.near(today: LocalDate): String = when (this) {
@@ -36,6 +39,7 @@ fun counted(n: Int, one: String, few: String, many: String): String = "$n " + wh
     else -> many
 }
 fun dreams(n: Int) = counted(n, "sen", "sny", "snów")
+fun nights(n: Int) = counted(n, "noc ze snem", "noce ze snami", "nocy ze snami")
 fun proposals(n: Int) = counted(n, "propozycja", "propozycje", "propozycji")
 
 /** "12 dni", with what came first. */
