@@ -1,6 +1,6 @@
 //! What a connected chat can do with the journal (`mcp.rs`): read it, and propose additions, each of which waits for the
 //! user's decision in the app.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::State;
 use chrono::{Days, NaiveDate, Utc};
@@ -15,7 +15,8 @@ use crate::{
     error::{ApiError, ApiResult},
     extract::Json,
     records::{
-        Body, Element, ElementKind, Feeling, Intensity, Link, Note, NoteKind, Occurrence, Origin, Phase, Record,
+        Body, Element, ElementKind, Feeling, Insight, Intensity, Link, Note, NoteKind, Occurrence, Origin, Phase,
+        Record, Tie,
     },
 };
 
@@ -36,7 +37,7 @@ pub struct Proposals {
 
 #[derive(Deserialize)]
 struct Proposal {
-    /// Needed by all but a summary.
+    /// Needed by all but a summary and an insight.
     dream_id: Option<Uuid>,
     #[serde(flatten)]
     what: What,
@@ -73,6 +74,16 @@ enum What {
     Summary {
         month: String,
         text: String,
+    },
+    /// Something that the user understood about themselves, as they said it. Its `interpretation` is the chat's, and apart.
+    Insight {
+        text: String,
+        context: Option<String>,
+        day: Option<NaiveDate>,
+        day_certain: Option<bool>,
+        #[serde(default)]
+        dream_ids: Vec<Uuid>,
+        interpretation: Option<String>,
     },
     Feeling {
         phase: Phase,
@@ -121,9 +132,12 @@ pub async fn propose(
     for (i, Proposal { dream_id, what }) in body.proposals.into_iter().enumerate() {
         let wrong = |m: &str| ApiError::BadRequest(format!("proposals[{i}]: {m}"));
         match dream_id.map(|id| remembered.get(&id)) {
-            None if matches!(what, What::Summary { .. }) => {}
+            None if matches!(what, What::Summary { .. } | What::Insight { .. }) => {}
             Some(_) if matches!(what, What::Summary { .. }) => {
                 return Err(wrong("a summary is about a month, so it has no dream_id"));
+            }
+            Some(_) if matches!(what, What::Insight { .. }) => {
+                return Err(wrong("an insight names its dreams in dream_ids, not in dream_id"));
             }
             None | Some(None) => return Err(wrong("there is no dream with this dream_id")),
             Some(Some(false)) if !matches!(what, What::Reflection { .. }) => {
@@ -183,6 +197,49 @@ pub async fn propose(
                     .filter(|first| *first <= day + Days::new(1))
                     .ok_or_else(|| wrong("month: it is like `2026-12` and not in the future"))?;
                 fresh.push(note(NoteKind::Summary, Origin::Agent, first, text));
+            }
+            What::Insight { text, context, day: when, day_certain, dream_ids, interpretation } => {
+                filled(&text)?;
+                if when.is_some_and(|when| when > day + Days::new(1)) {
+                    return Err(wrong("day: it can't be in the future"));
+                }
+                if dream_ids.iter().any(|id| remembered.get(id) != Some(&true)) {
+                    return Err(wrong("dream_ids: each has to be a dream of the journal"));
+                }
+                let text = text.trim().to_owned();
+                if all.iter().any(|(_, b)| matches!(b, Body::Insight(i) if i.text == text && i.day == when)) {
+                    already_there += 1;
+                    continue;
+                }
+                let about = Uuid::now_v7();
+                let insight = Body::Insight(Insight {
+                    text,
+                    context: context.unwrap_or_default().trim().to_owned(),
+                    day: when,
+                    day_certain: day_certain.unwrap_or(true),
+                    origin: Some(Origin::Agent),
+                    proposed: true,
+                });
+                let mut parts = vec![(about, insight)];
+                let dreams: HashSet<Uuid> = dream_ids.into_iter().collect();
+                parts.extend(
+                    dreams.into_iter().map(|other_id| (Uuid::now_v7(), Body::Tie(Tie { about_id: about, other_id }))),
+                );
+                // Decided about on its own, so it never passes for the user's words.
+                if let Some(text) = interpretation.filter(|text| !text.trim().is_empty()) {
+                    let Body::Note(note) = note(NoteKind::Interpretation, Origin::Agent, day, text) else {
+                        unreachable!()
+                    };
+                    parts.push((Uuid::now_v7(), Body::Note(Note { about_id: Some(about), ..note })));
+                }
+                for (id, body) in parts {
+                    body.check().map_err(|m| wrong(&m))?;
+                    last += 1;
+                    store(&mut tx, user.id, &record(id, last, now, &body)).await?;
+                    all.push((id, body));
+                }
+                proposed += 1;
+                continue;
             }
             What::Link { other_id, why } => {
                 filled(&why)?;

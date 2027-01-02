@@ -19,6 +19,7 @@ import com.mwalczak.dreams.data.Phase
 import com.mwalczak.dreams.data.Problem
 import com.mwalczak.dreams.data.Pulled
 import com.mwalczak.dreams.data.Pushed
+import com.mwalczak.dreams.data.InsightDraft
 import com.mwalczak.dreams.data.RitualDraft
 import com.mwalczak.dreams.data.Secrets
 import com.mwalczak.dreams.data.Sync
@@ -259,13 +260,24 @@ class SyncTest {
 
         rituals(a.first, a.second, b.first, b.second)
 
+        // An insight that a chat proposes, with its dream and what the chat makes of it.
+        val known = a.first.journal().dreams.first { it.original.isNotEmpty() }.id
+        chat(url!!, "propose_additions", """{"proposals":[{"type":"insight","text":"Zmyślona myśl","day":"1998-05-02","dream_ids":["$known"],"interpretation":"Może tak"}]}""", "proposed", 1)
+        b.second.run()
+        val insight = b.first.journal().proposals.insights.single().id
+        assertEquals(listOf(known), b.first.journal().dreamsTied(insight).map { it.id })
+        b.first.store.accept(setOf(insight))
+        b.second.run()
+        a.second.run()
+        same(a.first, b.first)
+        assertEquals("Zmyślona myśl", a.first.journal().insights.single { it.id == insight }.text)
+        assertEquals(1, a.first.journal().proposals.about(insight).notes.size)
+
         // A chat proposes whole dreams, and they come to both phones when accepted on one.
         val (one, two) = listOf("Sad z latarniami", "Pociąg bez okien").mapIndexed { i, title ->
             proposedDream("$i", title, "Tekst: $title").second.jsonObject.run { JsonObject(getValue("entry").jsonObject + mapOf("source" to getValue("source"), "external_id" to getValue("external_id"))) }
         }
-        val request = okhttp3.Request.Builder().url("$url/mcp").header("Authorization", "Bearer ${System.getenv("DREAMS_TEST_CHAT")}").header("Accept", "application/json, text/event-stream")
-            .post("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_dreams","arguments":{"dreams":[$one,$two]}}}""".toRequestBody("application/json".toMediaType())).build()
-        okhttp3.OkHttpClient().newCall(request).execute().use { assertTrue(it.body.string().contains("""\"proposed\":2""")) }
+        chat(url, "propose_dreams", """{"dreams":[$one,$two]}""", "proposed", 2)
         a.second.run()
         assertEquals(2, a.second.state.value.proposed)
         val waiting = a.second.proposedDreams()
@@ -277,6 +289,30 @@ class SyncTest {
         assertEquals(listOf(NoteKind.Edited), b.first.journal().run { NoteKind.entries.filter { notesOf(dream.id, it).isNotEmpty() } })
         assertEquals(listOf("Cień"), b.first.journal().elementsOf(dream.id).map { it.name })
         assertEquals(0, a.second.state.value.proposed)
+    }
+
+    private fun chat(url: String, tool: String, arguments: String, count: String, expected: Int) {
+        val request = okhttp3.Request.Builder().url("$url/mcp").header("Authorization", "Bearer ${System.getenv("DREAMS_TEST_CHAT")}").header("Accept", "application/json, text/event-stream")
+            .post("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"$tool","arguments":$arguments}}""".toRequestBody("application/json".toMediaType())).build()
+        okhttp3.OkHttpClient().newCall(request).execute().use { answer -> answer.body.string().let { assertTrue(it, it.contains("""\"$count\":$expected""")) } }
+    }
+
+    @Test
+    fun `an insight changed in two places keeps both texts`() = runBlocking {
+        val a = Phone().signIn()
+        val b = Phone().signIn()
+        val id = a.store.save(InsightDraft(text = "Lubię ciszę.", context = "Zima"))
+        a.exchange()
+        b.exchange()
+        same(a, b)
+        a.store.save(InsightDraft.of(a.journal(), a.journal().insight(id)!!).copy(text = "Potrzebuję ciszy."))
+        b.store.save(InsightDraft.of(b.journal(), b.journal().insight(id)!!).copy(text = "Boję się ciszy."))
+        a.exchange()
+        b.exchange()
+        a.exchange()
+        same(a, b)
+        assertEquals("Potrzebuję ciszy.", a.journal().insight(id)!!.text)
+        assertTrue(a.journal().notesAbout(id, NoteKind.Reflection).single().text.contains("Boję się ciszy."))
     }
 
     @Test

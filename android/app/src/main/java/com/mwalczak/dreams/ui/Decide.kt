@@ -98,7 +98,7 @@ private fun Proposal(what: String, text: String, editable: String, about: String
 }
 
 @Composable
-private fun Raised(title: String, content: @Composable () -> Unit) = Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainerHigh) {
+fun Raised(title: String, content: @Composable () -> Unit) = Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainerHigh) {
     Column(Modifier.padding(GROUPS), Arrangement.spacedBy(GROUPS)) {
         Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         content()

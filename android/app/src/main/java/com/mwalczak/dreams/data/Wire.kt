@@ -34,6 +34,7 @@ data class WireRecord(
 @Serializable private class SynchronicityBody(val title: String?, val text: String, val foreseen: String?, val happened: String?)
 @Serializable private class TieBody(val aboutId: String, val otherId: String)
 @Serializable private class PhotoBody(val aboutId: String)
+@Serializable private class InsightBody(val text: String, val context: String, val day: String?, val dayCertain: Boolean, val origin: String?, val proposed: Boolean = false)
 
 val Enum<*>.word get() = name.replace(Regex("(?<=.)[A-Z]"), "_$0").lowercase()
 
@@ -54,6 +55,7 @@ fun Record.toWire(): WireRecord {
         is Synchronicity -> "synchronicity" to wire.encodeToJsonElement(SynchronicityBody(title, text, foreseen?.toString(), happened?.toString()))
         is Tie -> "tie" to wire.encodeToJsonElement(TieBody(aboutId, otherId))
         is Photo -> "photo" to wire.encodeToJsonElement(PhotoBody(aboutId))
+        is Insight -> "insight" to wire.encodeToJsonElement(InsightBody(text, context, day?.toString(), dayCertain, origin?.word, proposed))
     }
     return WireRecord(id, stamp.revision, stamp.createdAt.toString(), stamp.changedAt.toString(), stamp.deletedAt?.toString(), kind, body)
 }
@@ -74,6 +76,7 @@ fun WireRecord.toRecord(): Record? {
         "synchronicity" -> wire.decodeFromJsonElement<SynchronicityBody>(body).run { Synchronicity(id, title, text, foreseen?.let(LocalDate::parse), happened?.let(LocalDate::parse), stamp) }
         "tie" -> wire.decodeFromJsonElement<TieBody>(body).run { Tie(id, aboutId, otherId, stamp) }
         "photo" -> wire.decodeFromJsonElement<PhotoBody>(body).run { Photo(id, aboutId, stamp) }
+        "insight" -> wire.decodeFromJsonElement<InsightBody>(body).run { Insight(id, text, context, day?.let(LocalDate::parse), dayCertain, origin?.let { named<Origin>(it) }, stamp, proposed) }
         else -> throw IllegalArgumentException("unknown kind of record")
     }
 }

@@ -110,6 +110,9 @@ private class SampleWriter(private val today: LocalDate, private val zone: ZoneI
         val lantern = Synchronicity(newId(), "Latarka na moście", "Dwa tygodnie po śnie o moście zabrakło prądu i siostra przyszła po mnie z latarką.", today.minusDays(14), today.minusDays(2), written)
         notes += Note(newId(), NoteKind.Alternative, day = today.minusDays(2), text = "Siostra zawsze nosi latarkę, więc to mógł być przypadek.", stamp = written, aboutId = lantern.id)
         val ties = listOf(candle.id to library, candle.id to water, lantern.id to river, lantern.id to candle.id, lantern.id to element(ElementKind.Symbol, "światło").id).map { (about, other) -> Tie(newId(), about, other, written) }
-        return Everything(dreams, notes, feelings, checkIns, elements, occurrences, links, listOf(candle, letter), listOf(lantern), ties)
+        val silence = Insight(newId(), "Milczę, kiedy się boję, że kogoś zawiodę. To nie jest spokój.", "Po rozmowie z siostrą, której długo unikałam.", today.minusDays(13), true, null, Stamp(at(today.minusDays(13), 21)), false)
+        val starts = Insight(newId(), "Lubię początki bardziej niż zakończenia.", "Pierwszy rok studiów, przeprowadzka.", today.minusYears(12), false, null, written, false)
+        notes += Note(newId(), NoteKind.Reflection, day = today.minusDays(3), text = "Dziś powiedziałam to na głos.", stamp = Stamp(at(today.minusDays(3), 20)), aboutId = silence.id)
+        return Everything(dreams, notes, feelings, checkIns, elements, occurrences, links, listOf(candle, letter), listOf(lantern), ties + Tie(newId(), silence.id, river, written), insights = listOf(silence, starts))
     }
 }

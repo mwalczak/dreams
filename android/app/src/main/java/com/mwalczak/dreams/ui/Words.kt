@@ -2,6 +2,7 @@ package com.mwalczak.dreams.ui
 
 import com.mwalczak.dreams.data.Dream
 import com.mwalczak.dreams.data.EntryKind
+import com.mwalczak.dreams.data.Insight
 import com.mwalczak.dreams.data.Journal
 import com.mwalczak.dreams.data.Synchronicity
 import java.time.LocalDate
@@ -52,6 +53,9 @@ val Synchronicity.between: String? get() = daysBetween?.let {
     }
 }
 val Synchronicity.name: String get() = title ?: beginning(text)
+
+val Insight.name: String get() = beginning(text)
+fun Insight.dated(today: LocalDate): String = day?.let { it.near(today) + if (dayCertain) "" else " (data niepewna)" } ?: "bez daty"
 
 /** A dream without a title is called by its first words. */
 val Dream.name: String get() = called(original)

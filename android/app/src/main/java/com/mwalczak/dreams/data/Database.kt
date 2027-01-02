@@ -36,12 +36,13 @@ interface JournalDao {
     @Query("SELECT * FROM synchronicities") suspend fun synchronicities(): List<Synchronicity>
     @Query("SELECT * FROM connections") suspend fun ties(): List<Tie>
     @Query("SELECT * FROM photos") suspend fun photos(): List<Photo>
+    @Query("SELECT * FROM insights") suspend fun insights(): List<Insight>
     @Query("SELECT * FROM conflicts") suspend fun conflicts(): List<Conflict>
     @Query("SELECT * FROM sync") suspend fun syncPoint(): SyncPoint?
 
     /** All records, also deleted ones. In one transaction, so that no screen sees half of a change. */
     @Transaction
-    suspend fun everything() = Everything(dreams(), notes(), feelings(), checkIns(), elements(), occurrences(), links(), rituals(), synchronicities(), ties(), photos())
+    suspend fun everything() = Everything(dreams(), notes(), feelings(), checkIns(), elements(), occurrences(), links(), rituals(), synchronicities(), ties(), photos(), insights())
 
     @Transaction
     suspend fun journal() = everything().journal(conflicts()).copy(photosHere = photosHere().toSet())
@@ -55,7 +56,7 @@ interface JournalDao {
             "(SELECT count(*) FROM feelings WHERE pending) + (SELECT count(*) FROM check_ins WHERE pending) + (SELECT count(*) FROM elements WHERE pending) + " +
             "(SELECT count(*) FROM occurrences WHERE pending) + (SELECT count(*) FROM links WHERE pending) + " +
             "(SELECT count(*) FROM rituals WHERE pending) + (SELECT count(*) FROM synchronicities WHERE pending) + (SELECT count(*) FROM connections WHERE pending) + " +
-            "(SELECT count(*) FROM photos WHERE pending) + (SELECT count(*) FROM photo_contents WHERE NOT sent)",
+            "(SELECT count(*) FROM photos WHERE pending) + (SELECT count(*) FROM insights WHERE pending) + (SELECT count(*) FROM photo_contents WHERE NOT sent)",
     )
     suspend fun waiting(): Int
 
@@ -70,6 +71,7 @@ interface JournalDao {
     @Upsert suspend fun saveSynchronicities(all: List<Synchronicity>)
     @Upsert suspend fun saveTies(all: List<Tie>)
     @Upsert suspend fun savePhotos(all: List<Photo>)
+    @Upsert suspend fun saveInsights(all: List<Insight>)
     @Upsert suspend fun saveContent(content: PhotoContent)
     @Query("SELECT * FROM photo_contents WHERE id = :id") suspend fun content(id: String): PhotoContent?
     /** Those whose record the server already has. */
@@ -94,6 +96,7 @@ interface JournalDao {
         is Synchronicity -> dropSynchronicity(record.id)
         is Tie -> dropTie(record.id)
         is Photo -> { dropContents(listOf(record.id)); dropPhoto(record.id) }
+        is Insight -> dropInsight(record.id)
     }
 
     @Query("DELETE FROM dreams WHERE id = :id") suspend fun dropDream(id: String)
@@ -108,6 +111,7 @@ interface JournalDao {
     @Query("DELETE FROM synchronicities WHERE id = :id") suspend fun dropSynchronicity(id: String)
     @Query("DELETE FROM connections WHERE id = :id") suspend fun dropTie(id: String)
     @Query("DELETE FROM photos WHERE id = :id") suspend fun dropPhoto(id: String)
+    @Query("DELETE FROM insights WHERE id = :id") suspend fun dropInsight(id: String)
 
     /** All records of [part] at once or none. */
     @Transaction
@@ -123,6 +127,7 @@ interface JournalDao {
         saveSynchronicities(part.synchronicities)
         saveTies(part.ties)
         savePhotos(part.photos)
+        saveInsights(part.insights)
         // A picture that was deleted doesn't wait for the server.
         dropContents(part.photos.filter { it.stamp.deletedAt != null }.map { it.id })
     }
@@ -153,8 +158,9 @@ data class Everything(
     val synchronicities: List<Synchronicity> = emptyList(),
     val ties: List<Tie> = emptyList(),
     val photos: List<Photo> = emptyList(),
+    val insights: List<Insight> = emptyList(),
 ) {
-    val all: List<Record> get() = dreams + notes + feelings + checkIns + elements + occurrences + links + rituals + synchronicities + ties + photos
+    val all: List<Record> get() = dreams + notes + feelings + checkIns + elements + occurrences + links + rituals + synchronicities + ties + photos + insights
 
     /** What the screens read: without the deleted ones, those about a dream that is gone, and with the proposals apart. */
     fun journal(conflicts: List<Conflict> = emptyList()): Journal {
@@ -163,7 +169,8 @@ data class Everything(
         fun there(dreamId: String?) = dreamId == null || dreamId in ids
         val rituals = rituals.filter { it.stamp.deletedAt == null }
         val synchronicities = synchronicities.filter { it.stamp.deletedAt == null }
-        val abouts = (rituals + synchronicities).mapTo(HashSet()) { it.id }
+        val insights = insights.filter { it.stamp.deletedAt == null }
+        val abouts = (rituals + synchronicities + insights).mapTo(HashSet()) { it.id }
         fun known(aboutId: String?) = aboutId == null || aboutId in abouts
         val notes = notes.filter { it.stamp.deletedAt == null && there(it.dreamId) && known(it.aboutId) }
         val feelings = feelings.filter { it.stamp.deletedAt == null && there(it.dreamId) && known(it.aboutId) }
@@ -177,9 +184,9 @@ data class Everything(
         return Journal(
             dreams, notes.filter { !it.proposed }, feelings.filter { !it.proposed }, checkIns.filter { it.stamp.deletedAt == null }, elements,
             occurrences.filter { !it.proposed }, links.filter { !it.proposed },
-            Proposals(notes.filter { it.proposed }, feelings.filter { it.proposed }, occurrences.filter { it.proposed }, waiting, links.filter { it.proposed }),
+            Proposals(notes.filter { it.proposed }, feelings.filter { it.proposed }, occurrences.filter { it.proposed }, waiting, links.filter { it.proposed }, insights.filter { it.proposed }),
             conflicts.filter { it.id in ids }.associate { it.id to dreamOf(it) },
-            rituals, synchronicities, ties, photos.filter { it.stamp.deletedAt == null && it.aboutId in abouts },
+            rituals, synchronicities, ties, photos.filter { it.stamp.deletedAt == null && it.aboutId in abouts }, insights = insights.filter { !it.proposed },
         )
     }
 
@@ -187,7 +194,7 @@ data class Everything(
         fun of(records: List<Record>) = Everything(
             records.filterIsInstance<Dream>(), records.filterIsInstance<Note>(), records.filterIsInstance<Feeling>(), records.filterIsInstance<CheckIn>(),
             records.filterIsInstance<Element>(), records.filterIsInstance<Occurrence>(), records.filterIsInstance<DreamLink>(),
-            records.filterIsInstance<Ritual>(), records.filterIsInstance<Synchronicity>(), records.filterIsInstance<Tie>(), records.filterIsInstance<Photo>(),
+            records.filterIsInstance<Ritual>(), records.filterIsInstance<Synchronicity>(), records.filterIsInstance<Tie>(), records.filterIsInstance<Photo>(), records.filterIsInstance<Insight>(),
         )
     }
 }
@@ -195,17 +202,17 @@ data class Everything(
 @Database(
     entities = [
         Dream::class, Note::class, Feeling::class, CheckIn::class, Element::class, Occurrence::class, DreamLink::class, SyncPoint::class, Conflict::class,
-        Ritual::class, Synchronicity::class, Tie::class, Photo::class, PhotoContent::class,
+        Ritual::class, Synchronicity::class, Tie::class, Photo::class, PhotoContent::class, Insight::class,
     ],
-    version = 3,
-    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3, ReadAgain::class)],
+    version = 4,
+    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3, ReadAgain::class), AutoMigration(3, 4, ReadAgain::class)],
 )
 @TypeConverters(Converters::class)
 abstract class JournalDatabase : RoomDatabase() {
     abstract fun journal(): JournalDao
 
     /** Tells about every change of the journal, and once at the start. */
-    fun changes(): Flow<Any> = invalidationTracker.createFlow("dreams", "notes", "feelings", "check_ins", "elements", "occurrences", "links", "conflicts", "rituals", "synchronicities", "connections", "photos", "photo_contents")
+    fun changes(): Flow<Any> = invalidationTracker.createFlow("dreams", "notes", "feelings", "check_ins", "elements", "occurrences", "links", "conflicts", "rituals", "synchronicities", "connections", "photos", "photo_contents", "insights")
 }
 
 /** The server kept from an older app what that couldn't read, so now everything is read once more. */

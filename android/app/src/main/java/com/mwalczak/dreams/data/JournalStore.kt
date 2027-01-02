@@ -86,6 +86,21 @@ data class SynchronicityDraft(
     }
 }
 
+@Serializable
+data class InsightDraft(
+    val id: String? = null,
+    val text: String = "",
+    val context: String = "",
+    val day: String? = null,
+    val dayCertain: Boolean = true,
+    val dreams: Set<String> = emptySet(),
+) {
+    companion object {
+        fun of(journal: Journal, one: Insight) =
+            InsightDraft(one.id, one.text, one.context, one.day?.toString(), one.dayCertain, journal.dreamsTied(one.id).mapTo(LinkedHashSet()) { it.id })
+    }
+}
+
 /** For a name or a title: one line, not longer than the server takes. */
 private fun named(text: String) = text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ").take(150)
 
@@ -178,14 +193,31 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
         id
     }
 
-    /** A ritual or a synchronicity, with all that is about it. */
+    /** Saving one that the agent proposed accepts it. */
+    suspend fun save(draft: InsightDraft): String = writing.withLock {
+        val saved = dao.journal()
+        val now = now()
+        val old = draft.id?.let(saved::insight)
+        val id = old?.id ?: newId()
+        dao.save(Everything(
+            insights = listOf(Insight(
+                id, draft.text.trim(), draft.context.trim(), draft.day?.let(LocalDate::parse), draft.dayCertain || draft.day == null, old?.origin,
+                old?.stamp?.changed(now) ?: Stamp(now), proposed = false,
+            )),
+            ties = ties(saved, id, draft.dreams),
+        ))
+        id
+    }
+
+    /** A ritual, a synchronicity or an insight, with all that is about it. */
     suspend fun deleteAbout(id: String) = writing.withLock {
         val saved = dao.journal()
         val now = now()
         dao.save(Everything(
             rituals = saved.rituals.filter { it.id == id }.map { it.copy(stamp = it.stamp.deleted(now)) },
             synchronicities = saved.synchronicities.filter { it.id == id }.map { it.copy(stamp = it.stamp.deleted(now)) },
-            notes = saved.notes.filter { it.aboutId == id }.map { it.copy(stamp = it.stamp.deleted(now)) },
+            insights = listOfNotNull(saved.insight(id)).map { it.copy(stamp = it.stamp.deleted(now)) },
+            notes = (saved.notes + saved.proposals.notes).filter { it.aboutId == id }.map { it.copy(stamp = it.stamp.deleted(now)) },
             feelings = saved.feelings.filter { it.aboutId == id }.map { it.copy(stamp = it.stamp.deleted(now)) },
             ties = saved.ties.filter { it.aboutId == id || it.otherId == id }.map { it.copy(stamp = it.stamp.deleted(now)) },
             photos = saved.photos.filter { it.aboutId == id }.map { it.copy(stamp = it.stamp.deleted(now)) },
@@ -282,6 +314,7 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
                 if (saved.linked(it.dreamId).any { own -> own.id == it.otherId } || !seen.add(setOf(it.dreamId, it.otherId))) it.copy(stamp = it.stamp.deleted(now))
                 else it.copy(why = it.why?.let { why -> textOf(it.id, why) }, proposed = false, stamp = it.stamp.changed(now))
             },
+            insights = saved.proposals.insights.filter { it.id in ids }.map { it.copy(text = textOf(it.id, it.text), proposed = false, stamp = it.stamp.changed(now)) },
         ))
     }
 
@@ -289,8 +322,12 @@ class JournalStore(private val dao: JournalDao, changes: Flow<Any>, scope: Corou
         val saved = dao.journal()
         val now = now()
         val occurrences = saved.proposals.occurrences.filter { it.id in ids }
+        val insights = saved.proposals.insights.filter { it.id in ids }
         dao.save(Everything(
-            notes = saved.proposals.notes.filter { it.id in ids }.map { it.copy(stamp = it.stamp.deleted(now)) },
+            // What is about an insight goes with it.
+            insights = insights.map { it.copy(stamp = it.stamp.deleted(now)) },
+            ties = saved.ties.filter { tie -> insights.any { it.id == tie.aboutId } }.map { it.copy(stamp = it.stamp.deleted(now)) },
+            notes = saved.proposals.notes.filter { note -> note.id in ids || insights.any { it.id == note.aboutId } }.map { it.copy(stamp = it.stamp.deleted(now)) },
             feelings = saved.proposals.feelings.filter { it.id in ids }.map { it.copy(stamp = it.stamp.deleted(now)) },
             elements = abandoned(saved, occurrences).map { it.copy(stamp = it.stamp.deleted(now)) },
             occurrences = occurrences.map { it.copy(stamp = it.stamp.deleted(now)) },

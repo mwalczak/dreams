@@ -77,5 +77,16 @@
       "Oryginał zostaje bez zmian, zwinięty pod „Pokaż oryginał”. Sen bez poprawek wygląda jak dotąd",
       "Ja → Ustawienia → ChatGPT i Claude: co zrobić, gdy czat nie widzi nowości, na przykład proponowania tytułów"
     ]
+  },
+  {
+    "id": 8,
+    "date": "2027-01-02",
+    "title": "Wewnętrzne odkrycia",
+    "items": [
+      "Ja → Wewnętrzne odkrycia: to, co rozumiesz o sobie, z datą (także sprzed lat), kontekstem i powiązanymi snami",
+      "Połączony czat może zaproponować odkrycie spisane z Twoich słów. Czeka na przyjęcie, zmianę albo odrzucenie, a na ekranie Dziś widać, że jest co przejrzeć",
+      "Interpretacja agenta jest osobno od Twoich słów i osobno o niej decydujesz",
+      "Przy śnie widać odkrycia, które z nim wiążesz"
+    ]
   }
 ]

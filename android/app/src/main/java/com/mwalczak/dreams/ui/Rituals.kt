@@ -73,7 +73,7 @@ fun SynchronicityRow(one: Synchronicity, today: LocalDate, onClick: () -> Unit) 
     Leading(one.name, listOfNotNull("Synchroniczność", one.day?.near(today), one.between).joinToString(" · "), onClick)
 
 @Composable
-private fun ListScreen(title: String, add: String, onBack: () -> Unit, onAdd: () -> Unit, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) = Column(Modifier.fillMaxSize()) {
+internal fun ListScreen(title: String, add: String, onBack: () -> Unit, onAdd: () -> Unit, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) = Column(Modifier.fillMaxSize()) {
     BackBar(title, onBack)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp), content = content)
@@ -111,9 +111,9 @@ fun SynchronicitiesScreen(journal: Journal, onBack: () -> Unit, onAdd: () -> Uni
     }
 }
 
-/** A screen of a ritual or a synchronicity, with a question before deleting. */
+/** A screen of a ritual, a synchronicity or an insight, with a question before deleting. */
 @Composable
-private fun AboutScreen(title: String, question: String, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun AboutScreen(title: String, question: String, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, gone: String = "Razem z nim znikną jego notatki i zdjęcia. Sny i symbole zostaną.", content: @Composable ColumnScope.() -> Unit) {
     var deleting by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         BackBar(title, onBack) {
@@ -124,13 +124,13 @@ private fun AboutScreen(title: String, question: String, onBack: () -> Unit, onE
     }
     if (deleting) AlertDialog(
         { deleting = false }, { TextButton({ deleting = false; onBack(); onDelete() }) { Text("Usuń", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton({ deleting = false }) { Text("Zostaw") } }, title = { Text(question) }, text = { Text("Razem z nim znikną jego notatki i zdjęcia. Sny i symbole zostaną.") },
+        dismissButton = { TextButton({ deleting = false }) { Text("Zostaw") } }, title = { Text(question) }, text = { Text(gone) },
     )
 }
 
 /** Dated notes of one kind, and adding another. */
 @Composable
-private fun NotesAbout(title: String, empty: String, id: String, kind: NoteKind, journal: Journal, store: JournalStore) {
+internal fun NotesAbout(title: String, empty: String, id: String, kind: NoteKind, journal: Journal, store: JournalStore) {
     val scope = rememberCoroutineScope()
     var writing by rememberSaveable { mutableStateOf(false) }
     Section(title, Modifier.padding(horizontal = EDGE), { writing = true }, "Dodaj: ${title.lowercase()}") {
@@ -142,7 +142,7 @@ private fun NotesAbout(title: String, empty: String, id: String, kind: NoteKind,
 }
 
 @Composable
-private fun Facts(title: String, facts: List<String>) = Column(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(BESIDE)) {
+internal fun Facts(title: String, facts: List<String>) = Column(Modifier.padding(horizontal = EDGE), Arrangement.spacedBy(BESIDE)) {
     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
     facts.forEach { Text(it, color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.bodyMedium) }
 }
@@ -153,7 +153,7 @@ private fun Symbols(elements: List<Element>, onElement: (String) -> Unit) = Sect
 }
 
 @Composable
-private fun Connected(title: String, empty: String?, content: (@Composable () -> Unit)?) {
+internal fun Connected(title: String, empty: String?, content: (@Composable () -> Unit)?) {
     if (content == null && empty == null) return
     Column {
         Text(title, Modifier.padding(horizontal = EDGE).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
@@ -213,7 +213,7 @@ fun SynchronicityScreen(
 /** A form that asks before it drops what was written. [save] gives the id. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AboutForm(title: String, changed: Boolean, ready: Boolean, onClose: () -> Unit, save: suspend () -> String, onSaved: (String) -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun AboutForm(title: String, changed: Boolean, ready: Boolean, onClose: () -> Unit, save: suspend () -> String, onSaved: (String) -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val scope = rememberCoroutineScope()
     var leaving by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -240,16 +240,16 @@ private fun AboutForm(title: String, changed: Boolean, ready: Boolean, onClose: 
 }
 
 @Composable
-private fun Part(title: String, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(BESIDE)) {
+internal fun Part(title: String, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(BESIDE)) {
     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
     content()
 }
 
 @Composable
-private fun LongField(label: String, text: String, onChange: (String) -> Unit) =
+internal fun LongField(label: String, text: String, onChange: (String) -> Unit) =
     OutlinedTextField(text, onChange, Modifier.fillMaxWidth().heightIn(min = 110.dp), label = { Text(label) }, keyboardOptions = SENTENCES)
 
-private fun dreamsOf(journal: Journal) = journal.chronicle.filter { it.kind == EntryKind.Dream }.map { Tieable(it.id, journal.nameOf(it), it.day.long()) }
+internal fun dreamsOf(journal: Journal) = journal.chronicle.filter { it.kind == EntryKind.Dream }.map { Tieable(it.id, journal.nameOf(it), it.day.long()) }
 
 private val RitualSaver = Saver<RitualDraft, String>({ Json.encodeToString(it) }, { Json.decodeFromString(it) })
 private val SynchronicitySaver = Saver<SynchronicityDraft, String>({ Json.encodeToString(it) }, { Json.decodeFromString(it) })

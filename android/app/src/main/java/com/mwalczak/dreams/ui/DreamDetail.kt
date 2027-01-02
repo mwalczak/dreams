@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun DreamScreen(
-    id: String, journal: Journal, store: JournalStore, onBack: () -> Unit, onEdit: (String) -> Unit, onOpen: (String) -> Unit, onElement: (String) -> Unit, onEmotion: (String) -> Unit, onRitual: (String) -> Unit, onSynchronicity: (String) -> Unit,
+    id: String, journal: Journal, store: JournalStore, onBack: () -> Unit, onEdit: (String) -> Unit, onOpen: (String) -> Unit, onElement: (String) -> Unit, onEmotion: (String) -> Unit, onRitual: (String) -> Unit, onSynchronicity: (String) -> Unit, onInsight: (String) -> Unit,
 ) {
     // Gone right after it was deleted, while the screen closes.
     val dream = journal.dream(id) ?: return Column(Modifier.fillMaxSize()) { BackBar("", onBack) }
@@ -115,6 +115,11 @@ fun DreamScreen(
                 Text("Rytuały i synchroniczności", Modifier.padding(horizontal = EDGE).padding(top = APART).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 rituals.forEach { RitualRow(it, today) { onRitual(it.id) } }
                 synchronicities.forEach { SynchronicityRow(it, today) { onSynchronicity(it.id) } }
+            }
+            val insights = journal.insightsWith(id)
+            if (insights.isNotEmpty()) {
+                Text("Wewnętrzne odkrycia", Modifier.padding(horizontal = EDGE).padding(top = APART).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                insights.forEach { InsightRow(it, today, null) { onInsight(it.id) } }
             }
         }
     }

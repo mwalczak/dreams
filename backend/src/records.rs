@@ -43,6 +43,7 @@ pub enum Body {
     Synchronicity(Synchronicity),
     Tie(Tie),
     Photo(Photo),
+    Insight(Insight),
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -60,7 +61,7 @@ pub struct Note {
     pub kind: NoteKind,
     pub dream_id: Option<Uuid>,
     pub element_id: Option<Uuid>,
-    /// The ritual or the synchronicity it is about.
+    /// The ritual, the synchronicity or the insight it is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about_id: Option<Uuid>,
     pub origin: Option<Origin>,
@@ -135,7 +136,22 @@ pub struct Synchronicity {
     pub happened: Option<NaiveDate>,
 }
 
-/// Connects a ritual or a synchronicity with a dream, an element or a ritual.
+/// Something that the user understood about themselves, in their words.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Insight {
+    pub text: String,
+    /// What was going on then.
+    pub context: String,
+    /// When it came, which may be years ago.
+    pub day: Option<NaiveDate>,
+    pub day_certain: bool,
+    /// `agent` when a chat wrote it down.
+    pub origin: Option<Origin>,
+    #[serde(default)]
+    pub proposed: bool,
+}
+
+/// Connects a ritual, a synchronicity or an insight with a dream, an element or a ritual.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Tie {
     pub about_id: Uuid,
@@ -166,6 +182,7 @@ impl Body {
             Self::Link(l) => ([l.why.as_deref().unwrap_or_default(), ""], ""),
             Self::Ritual(r) => ([&*r.about, &*r.intention], &*r.name),
             Self::Synchronicity(s) => ([&*s.text, ""], s.title.as_deref().unwrap_or_default()),
+            Self::Insight(i) => ([&*i.text, &*i.context], ""),
             Self::CheckIn(_) | Self::Occurrence(_) | Self::Tie(_) | Self::Photo(_) => (["", ""], ""),
         };
         if texts.iter().any(|t| t.len() > MAX_TEXT) || name.len() > MAX_NAME {

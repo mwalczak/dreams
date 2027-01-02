@@ -1322,6 +1322,52 @@ async fn a_chat_proposes_titles_thoughts_connections_and_summaries(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_chat_proposes_insights_with_old_dates_and_dreams(db: PgPool) {
+    let app = TestApp::new(db);
+    let ola = app.sign_in("ola@example.com").await;
+    app.push(&ola, json!([dream(DREAM, 0, "Las", "Idę przez las.")])).await;
+    let (chat, _) = app.connect("ola@example.com").await;
+    let proposals = json!({ "proposals": [
+        { "type": "insight", "text": " Milczę, gdy się boję. ", "day": "1998-05-02", "day_certain": false, "context": "Po kłótni",
+          "dream_ids": [DREAM, DREAM], "interpretation": "Może to dawny sposób na spokój." },
+        { "type": "insight", "text": "Lubię początki." },
+    ] });
+    let sent = app.tool(&chat, "propose_additions", proposals.clone()).await.unwrap();
+    assert_eq!(sent, json!({ "proposed": 2, "already_there": 0 }));
+    let sent = app.tool(&chat, "propose_additions", proposals).await.unwrap();
+    assert_eq!(sent, json!({ "proposed": 0, "already_there": 2 }));
+
+    let new = app.get("/v1/sync?since=1&format=3", &ola).await["records"].clone();
+    let kinds: Vec<_> = new.as_array().unwrap().iter().map(|r| r["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["insight", "tie", "note", "insight"]);
+    let insight = json!({ "text": "Milczę, gdy się boję.", "context": "Po kłótni", "day": "1998-05-02", "day_certain": false, "origin": "agent", "proposed": true });
+    assert_eq!(new[0]["body"], insight);
+    assert_eq!(new[1]["body"], json!({ "about_id": new[0]["id"], "other_id": DREAM }));
+    // What the chat makes of it is a proposal of its own.
+    let note = &new[2]["body"];
+    assert_eq!(
+        (&note["about_id"], &note["kind"], &note["origin"], &note["proposed"]),
+        (&new[0]["id"], &json!("interpretation"), &json!("agent"), &json!(true))
+    );
+    assert_eq!((&new[3]["body"]["day"], &new[3]["body"]["context"]), (&Value::Null, &json!("")));
+    for older in ["/v1/sync?since=1&format=2", "/v1/sync?since=1"] {
+        assert_eq!(app.get(older, &ola).await["records"], json!([]), "{older}");
+    }
+    // The chat can't read them.
+    let days = app.tool(&chat, "read_waking_days", json!({})).await.unwrap();
+    assert!(!days.to_string().contains("dawny"), "{days}");
+
+    for bad in [
+        json!({ "type": "insight", "text": " " }),
+        json!({ "type": "insight", "text": "x", "day": "2999-01-01" }),
+        json!({ "type": "insight", "text": "x", "dream_ids": [OTHER] }),
+        json!({ "type": "insight", "text": "x", "dream_id": DREAM }),
+    ] {
+        assert!(app.tool(&chat, "propose_additions", json!({ "proposals": [bad] })).await.is_err(), "{bad}");
+    }
+}
+
+#[sqlx::test]
 async fn a_new_dream_can_be_changed_before_it_is_accepted(db: PgPool) {
     let app = TestApp::new(db);
     let ola = app.sign_in("ola@example.com").await;

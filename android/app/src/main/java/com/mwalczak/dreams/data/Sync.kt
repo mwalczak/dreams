@@ -216,7 +216,7 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
             .takeWhile { size += textOf(it).length; size <= MAX_TEXT || size == textOf(it).length }
     }
 
-    private fun textOf(record: Record) = when (record) { is Dream -> record.original; is Note -> record.text; is Ritual -> record.about + record.intention; is Synchronicity -> record.text; else -> "" }
+    private fun textOf(record: Record) = when (record) { is Dream -> record.original; is Note -> record.text; is Ritual -> record.about + record.intention; is Synchronicity -> record.text; is Insight -> record.text + record.context; else -> "" }
 
     private suspend fun sent(batch: List<Record>, answer: Pushed) {
         val here = here()
@@ -251,7 +251,7 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
             there == null && deleted -> dao.drop(here)
             // A deletion loses to a change, here and there: something deleted once more is better than something lost.
             there == null -> dao.save(Everything.of(listOf(here.with(here.stamp.copy(revision = other.revision)))))
-            here is Ritual || here is Synchronicity -> {
+            here is Ritual || here is Synchronicity || here is Insight -> {
                 dao.save(Everything.of(listOf(there)))
                 // What was written here isn't lost: it stays as a note.
                 if (!deleted && wordsOf(here) != wordsOf(there)) dao.save(Everything(notes = listOf(
@@ -266,6 +266,7 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
     private fun wordsOf(record: Record) = when (record) {
         is Ritual -> listOf(record.name, record.about, record.intention)
         is Synchronicity -> listOf(record.title.orEmpty(), record.text)
+        is Insight -> listOf(record.text, record.context)
         else -> emptyList()
     }.filter { it.isNotEmpty() }.joinToString("\n")
 
@@ -281,6 +282,7 @@ class Sync(private val db: JournalDatabase, private val store: JournalStore, pri
         is Synchronicity -> copy(stamp = stamp)
         is Tie -> copy(stamp = stamp)
         is Photo -> copy(stamp = stamp)
+        is Insight -> copy(stamp = stamp)
     }
 
     private companion object {

@@ -83,7 +83,7 @@ data class Note(
     @Embedded override val stamp: Stamp,
     /** Added by the user's agent and waiting for their decision; the same below. */
     @ColumnInfo(defaultValue = "0") val proposed: Boolean = false,
-    /** The ritual or the synchronicity. */
+    /** The ritual, the synchronicity or the insight. */
     @ColumnInfo(name = "about_id") val aboutId: String? = null,
 ) : Record
 
@@ -174,7 +174,22 @@ data class Synchronicity(
     val daysBetween: Long? get() = foreseen?.let { from -> happened?.let { ChronoUnit.DAYS.between(from, it) } }
 }
 
-/** Connects a ritual or a synchronicity ([aboutId]) with a dream, an element or a ritual. */
+/** Something that the user understood about themselves, now or long ago, in their own words. What an agent makes of it is a note of its own. */
+@Entity(tableName = "insights")
+data class Insight(
+    @PrimaryKey override val id: String,
+    val text: String,
+    /** What was going on then. */
+    val context: String,
+    val day: LocalDate?,
+    @ColumnInfo(name = "day_certain") val dayCertain: Boolean,
+    /** [Origin.Agent] when the agent wrote it down. */
+    val origin: Origin?,
+    @Embedded override val stamp: Stamp,
+    val proposed: Boolean,
+) : Record
+
+/** Connects a ritual, a synchronicity or an insight ([aboutId]) with a dream, an element or a ritual. */
 @Entity(tableName = "connections", indices = [Index("about_id"), Index("other_id")])
 data class Tie(
     @PrimaryKey override val id: String,

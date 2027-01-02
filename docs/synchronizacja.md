@@ -38,22 +38,22 @@ powrocie sieci i na żądanie w Ustawieniach. Treść usuniętego rekordu znika 
 | Sen | Zostają obie wersje, a użytkowniczka wybiera. Do tego czasu sen nie jest wysyłany |
 | Oryginał snu wpisany w dwóch miejscach | Zostaje ten z serwera, drugi staje się wersją poprawioną obok |
 | Usunięcie i zmiana | Wygrywa zmiana. Notatki i emocje usunięte razem ze snem nie wracają |
-| Rytuał, synchroniczność | Zostaje wersja serwera, a tekst z tego telefonu staje się notatką obok |
+| Rytuał, synchroniczność, odkrycie | Zostaje wersja serwera, a tekst z tego telefonu staje się notatką obok |
 | Inny rekord (natężenie emocji, propozycja) | Zostaje wersja serwera |
 
 Znane ograniczenie: ten sam symbol dodany osobno na dwóch telefonach przed wymianą będzie w atlasie dwa razy.
 
 ### Starsza aplikacja i nowe rodzaje rekordów
 
-Telefon przerywa wymianę na rekordzie, którego nie zna. Dlatego mówi, co umie przeczytać (`format=2`), a starszemu serwer nie wysyła
+Telefon przerywa wymianę na rekordzie, którego nie zna. Dlatego mówi, co umie przeczytać (`format=3`; 2 to wszystko oprócz odkryć), a starszemu serwer nie wysyła
 nowości. Po aktualizacji migracja bazy zeruje `cursor` i telefon czyta wszystko jeszcze raz. Następny nowy rodzaj rekordu
 potrzebuje tego samego: wyższego `format`, warunku w `routes/sync.rs` i wyzerowania `cursor`.
 
 ### Zdjęcia
 
 Rekord `photo` idzie jak każdy inny, a sam plik osobno: `PUT` i `GET /v1/photos/{id}`, tylko dla sesji aplikacji. Leży w
-bazie (`photos`), więc jest w tych samych kopiach zapasowych. Usunięcie rekordu usuwa plik. Czat zdjęć, rytuałów i
-synchroniczności nie widzi.
+bazie (`photos`), więc jest w tych samych kopiach zapasowych. Usunięcie rekordu usuwa plik. Czat zdjęć, rytuałów,
+synchroniczności i odkryć nie widzi; odkrycie może tylko zaproponować.
 
 ### Jeden telefon, jedno konto
 
@@ -72,7 +72,7 @@ zapytaniu, więc usunięcie z niej kończy też trwające sesje i dostęp czató
 ChatGPT i Claude łączą się przez MCP ([mcp.md](mcp.md)). Kluczy dla agentów nie ma od 31.12.2026: zastąpiło je to połączenie.
 
 Czat może tylko czytać dziennik i dodawać propozycje: tytuł, wersję poprawioną, skojarzenie i refleksję z wypowiedzi użytkowniczki,
-interpretację (nową albo archiwalną), emocję, symbol, powiązanie snów, podsumowanie miesiąca albo cały nowy sen. Każdą można
+interpretację (nową albo archiwalną), emocję, symbol, powiązanie snów, podsumowanie miesiąca, wewnętrzne odkrycie albo cały nowy sen. Każdą można
 przyjąć, zmienić przed przyjęciem albo odrzucić; oryginału snu zmienić się nie da. Propozycja nie
 liczy się w atlasie ani wyszukiwaniu, dopóki nie zostanie przyjęta.
 

@@ -311,7 +311,7 @@ fn tools() -> Vec<Tool> {
             "propose_additions",
             "Zaproponuj dodatki do snów",
             Does::Propose,
-            "Proposes additions to dreams that are in the journal: a title, a tidied version of the text, an association or a reflection that the user said, an interpretation, an emotion, a symbol, person, place or archetype, or a connection with another dream; and a summary of a month. They wait in the app for the user's decision; the original stays. Show the user first and wait for their yes. All are saved or, on a mistake, none.",
+            "Proposes additions to dreams that are in the journal: a title, a tidied version of the text, an association or a reflection that the user said, an interpretation, an emotion, a symbol, person, place or archetype, or a connection with another dream; also a summary of a month, and an insight of the user (Ja → Wewnętrzne odkrycia). They wait in the app for the user's decision; the original stays. Show the user first and wait for their yes. All are saved or, on a mistake, none.",
             json!({ "proposals": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "oneOf": [
                 {
                     "type": "object", "required": ["dream_id", "type", "text"],
@@ -353,6 +353,18 @@ fn tools() -> Vec<Tool> {
                         "type": { "const": "summary" },
                         "month": text("The month, like `2026-12`"),
                         "text": text("In Polish: what came back in the dreams of that month, from the journal only. Hypotheses are worded as such"),
+                    },
+                },
+                {
+                    "type": "object", "required": ["type", "text"],
+                    "properties": {
+                        "type": { "const": "insight" },
+                        "text": text("Something the user understood about themselves, now or years ago: their own words from this conversation or from notes they gave you, in Polish, never yours"),
+                        "day": day("When it came to them, also long ago. Ask, and leave it out when they don't know; if they know only the year, say so in `context`"),
+                        "day_certain": { "type": "boolean", "description": "false when the user isn't sure of the day" },
+                        "context": text("What was going on then, as the user told it"),
+                        "dream_ids": { "type": "array", "items": { "type": "string", "format": "uuid" }, "maxItems": 20, "description": "Dreams that the user connects it with, from search_dreams" },
+                        "interpretation": text("Yours, if the user wants one: a hypothesis, in Polish. It is kept apart from their words, and they decide about it separately"),
                     },
                 },
                 {

@@ -21,7 +21,10 @@ import com.mwalczak.dreams.data.Element
 import com.mwalczak.dreams.data.Moment
 import com.mwalczak.dreams.data.RitualDraft
 import com.mwalczak.dreams.data.RitualStatus
+import com.mwalczak.dreams.data.Insight
+import com.mwalczak.dreams.data.InsightDraft
 import com.mwalczak.dreams.data.SynchronicityDraft
+import com.mwalczak.dreams.data.Tie
 import com.mwalczak.dreams.data.Everything
 import com.mwalczak.dreams.data.Feeling
 import com.mwalczak.dreams.data.Note
@@ -241,7 +244,38 @@ class StoreTest {
     }
 
     @Test
-    fun `a journal of an older version opens with all that was in it`() = listOf(1, 2).forEach { version ->
+    fun `insights, and those that an agent proposes`() = runBlocking {
+        val dream = store.save(draft)
+        val own = store.save(InsightDraft(text = " Lubię ciszę. ", day = "2009-06-01", dayCertain = false, dreams = setOf(dream)))
+        fun proposed(id: String) = Insight(id, "Milczę, gdy się boję.", "", LocalDate.of(1998, 5, 2), true, Origin.Agent, Stamp(Instant.EPOCH), true)
+        fun thought(about: String) = Note("n-$about", NoteKind.Interpretation, origin = Origin.Agent, day = LocalDate.of(2026, 12, 30), text = "Może dawny sposób", stamp = Stamp(Instant.EPOCH), proposed = true, aboutId = about)
+        db.journal().save(Everything(
+            insights = listOf("a", "b", "c").map(::proposed), notes = listOf("a", "b", own).map(::thought), ties = listOf("a", "b").map { Tie("t-$it", it, dream, Stamp(Instant.EPOCH)) },
+        ))
+        journal().let {
+            assertEquals("Lubię ciszę.", it.insights.single().text)
+            assertEquals("one that waits is not shown with the dream", listOf(own), it.insightsWith(dream).map { one -> one.id })
+            assertEquals(4, it.proposals.inInsights)
+            assertTrue(it.proposals.byDream.isEmpty() && it.notes.isEmpty())
+        }
+        store.accept(setOf("a"))
+        store.reject(setOf("b"))
+        store.save(InsightDraft.of(journal(), journal().insight("c")!!).copy(text = "Milczałam."))
+        journal().let {
+            assertEquals(mapOf("a" to "Milczę, gdy się boję.", "c" to "Milczałam."), it.insights.filter { one -> one.id != own }.associate { one -> one.id to one.text })
+            assertEquals(Origin.Agent, it.insight("c")!!.origin)
+            assertEquals("what the agent makes of it waits for its own decision", listOf("n-a"), it.proposals.about("a").notes.map { n -> n.id })
+            assertTrue(it.insight("b") == null && it.proposals.about("b").notes.isEmpty() && it.ties.none { tie -> tie.aboutId == "b" })
+        }
+        store.accept(setOf("n-a"))
+        assertEquals(listOf("Może dawny sposób"), journal().notesAbout("a", NoteKind.Interpretation).map { it.text })
+        store.deleteAbout("a")
+        store.deleteAbout(own)
+        assertTrue(journal().let { it.insights.single().id == "c" && it.notes.isEmpty() && it.proposals.notes.isEmpty() && it.ties.isEmpty() && it.dreams.size == 1 })
+    }
+
+    @Test
+    fun `a journal of an older version opens with all that was in it`() = listOf(1, 2, 3).forEach { version ->
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val file = context.getDatabasePath("old$version.db").apply { parentFile!!.mkdirs() }
         val schema = Json.parseToJsonElement(File("schemas/com.mwalczak.dreams.data.JournalDatabase/$version.json").readText()).jsonObject.getValue("database").jsonObject
@@ -254,13 +288,13 @@ class StoreTest {
             schema.getValue("setupQueries").jsonArray.forEach { old.execSQL(it.jsonPrimitive.content) }
             old.execSQL("INSERT INTO dreams VALUES ('d', 'Dream', 'Clear', '2026-12-30', 1, 'Las', 'Idę przez las.', 1000, 1000, NULL, 0, 1)")
             old.execSQL("INSERT INTO feelings (id, dream_id, phase, name, position, created_at, changed_at, revision, pending) VALUES ('f', 'd', 'During', 'spokój', 0, 1000, 1000, 0, 1)")
-            if (version == 2) old.execSQL("INSERT INTO sync VALUES (0, 'ola', 42)")
+            if (version >= 2) old.execSQL("INSERT INTO sync VALUES (0, 'ola', 42)")
             old.version = version
         }
         val now = Room.databaseBuilder(context, JournalDatabase::class.java, "old$version.db").build()
         val journal = runBlocking { now.journal().journal() }
         // What the server kept back from the older app is asked for again.
-        assertEquals(if (version == 2) 0L else null, runBlocking { now.journal().syncPoint() }?.cursor)
+        assertEquals(if (version >= 2) 0L else null, runBlocking { now.journal().syncPoint() }?.cursor)
         now.close()
         assertEquals("Idę przez las.", journal.dream("d")!!.original)
         assertEquals("spokój", journal.feelingsOf("d", Phase.During).single().name)

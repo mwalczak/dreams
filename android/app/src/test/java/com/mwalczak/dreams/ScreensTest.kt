@@ -38,12 +38,15 @@ import com.mwalczak.dreams.data.Element
 import com.mwalczak.dreams.data.ElementKind
 import com.mwalczak.dreams.data.EntryKind
 import com.mwalczak.dreams.data.Everything
+import com.mwalczak.dreams.data.Insight
 import com.mwalczak.dreams.data.Note
 import com.mwalczak.dreams.data.NoteKind
 import com.mwalczak.dreams.data.Occurrence
 import com.mwalczak.dreams.data.Origin
 import com.mwalczak.dreams.data.Stamp
+import com.mwalczak.dreams.data.Tie
 import com.mwalczak.dreams.data.newId
+import com.mwalczak.dreams.ui.name
 import com.mwalczak.dreams.ui.named
 import java.io.File
 import java.time.Instant
@@ -425,6 +428,52 @@ class ScreensTest {
         touch("Usuń")
         await("Tu zapiszesz doświadczenia")
         assertEquals(0, store.journal.value!!.notes.count { it.kind == NoteKind.Alternative })
+    }
+
+    @Test
+    fun `an insight from long ago, proposed by an agent, is changed and accepted`() {
+        await("Biblioteka pod jeziorem")
+        val dream = store.journal.value!!.latestDream!!
+        val stamp = Stamp(Instant.now())
+        TestDreamsApp.insert(screen.activity, Everything(
+            insights = listOf("x" to "Wtedy pierwszy raz powiedziałam „nie”.", "y" to "Zmyślona myśl do odrzucenia.").map { (id, text) -> Insight(id, text, "Lato po maturze", LocalDate.of(1998, 7, 2), false, Origin.Agent, stamp, true) },
+            ties = listOf(Tie("t", "x", dream.id, stamp)),
+            notes = listOf(Note("n", NoteKind.Interpretation, origin = Origin.Agent, day = LocalDate.now(), text = "Może to był początek stawiania granic.", stamp = stamp, proposed = true, aboutId = "x")),
+        ))
+        await("2 propozycje od agenta")
+        screen.onNodeWithText("2 propozycje od agenta").performScrollTo().performClick()
+        await("Propozycje agenta AI")
+        picture("40-odkrycia-propozycje")
+        screen.onNodeWithContentDescription("Odrzuć: Zmyślona myśl do odrzucenia.").performScrollTo().performClick()
+        screen.waitUntil(10_000) { store.journal.value!!.proposals.insights.size == 1 }
+        screen.onNode(hasText("Zmień")).performClick()
+        await("To propozycja agenta")
+        picture("41-odkrycie-formularz")
+        screen.onNode(hasText("Lato po maturze") and hasSetTextAction()).performTextReplacement("Lato po zmyślonej maturze")
+        touch("Zapisz")
+        await("1 propozycja od agenta")
+        picture("42-odkrycia")
+        screen.onNodeWithText("Wtedy pierwszy raz", substring = true).performClick()
+        await("Lato po zmyślonej maturze")
+        picture("43-odkrycie")
+        screen.onNodeWithText("Przyjmij").performScrollTo().performClick()
+        await("Interpretacje agenta")
+        picture("44-odkrycie-interpretacja")
+        screen.onNodeWithText(dream.name).performScrollTo().performClick()
+        await("Emocje podczas snu")
+        screen.onNodeWithText("Wtedy pierwszy raz", substring = true).performScrollTo()
+
+        // The user's own, without a date.
+        repeat(3) { screen.activity.runOnUiThread { screen.activity.onBackPressedDispatcher.onBackPressed() }; screen.waitForIdle() }
+        tab("Ja")
+        screen.onNodeWithText("Wewnętrzne odkrycia").performScrollTo().performClick()
+        touch("Nowe odkrycie")
+        await("Co odkrywasz?")
+        screen.onNode(hasText("Co odkrywasz?") and hasSetTextAction()).performTextInput("Wolę pytać.")
+        screen.onNodeWithContentDescription("Usuń datę: Kiedy").performClick()
+        touch("Zapisz")
+        await("Bez daty")
+        assertEquals(null, store.journal.value!!.insights.single { it.text == "Wolę pytać." }.day)
     }
 
     @Test

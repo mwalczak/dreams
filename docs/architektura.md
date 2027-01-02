@@ -27,6 +27,7 @@ android/app/src/main/java/com/mwalczak/dreams/
            ProposedDreams.kt   kolejka całych snów od agenta
            Month.kt         podsumowanie miesiąca
            Rituals.kt, Photos.kt   rytuały, synchroniczności i zdjęcia
+           Insights.kt      wewnętrzne odkrycia i ich propozycje
 ```
 
 Ekran czyta gotowy `Journal`, a zmienia go wyłącznie przez `JournalStore`. Zapis zawsze kończy się na telefonie;
@@ -45,11 +46,12 @@ Nowy moduł zakładki *Ja* dostaje własne tabele, własną ścieżkę w `Root.k
 | `elements`, `occurrences` | Symbole, osoby, miejsca i archetypy oraz ich wystąpienia w snach |
 | `links` | Powiązane sny i to, co je łączy |
 | `rituals`, `synchronicities` | Rytuały (zaproponowane, zaplanowane, wykonane) i synchroniczności z dwiema datami. Ich notatki i emocje są w `notes` i `feelings` (`about_id`) |
-| `connections` | Powiązania rytuału lub synchroniczności ze snem, symbolem lub rytuałem (`Tie`) |
+| `insights` | Wewnętrzne odkrycia: słowa użytkowniczki, kontekst i dzień, także sprzed lat albo nieznany. Interpretacja agenta jest osobno, w `notes` |
+| `connections` | Powiązania rytuału, synchroniczności lub odkrycia ze snem, symbolem lub rytuałem (`Tie`) |
 | `photos`, `photo_contents` | Zdjęcia rytuałów: rekord i osobno sam plik, zmniejszony do 900 KB i bez danych o miejscu |
 | `sync`, `conflicts` | Czyj to dziennik i dokąd go pobrano; wersje snów czekające na wybór |
 
-`proposed` w `notes`, `feelings`, `occurrences` i `links` oznacza propozycję agenta, która czeka na decyzję. Tabele importu (`Source`,
+`proposed` w `notes`, `feelings`, `occurrences`, `links` i `insights` oznacza propozycję agenta, która czeka na decyzję. Tabele importu (`Source`,
 `RawNote`) dojdą z importem.
 
 ## Decyzje

@@ -48,7 +48,7 @@ impl Journal {
                 Ok(Body::Link(link)) if link.proposed => {}
                 Ok(Body::Link(link)) => journal.links.push((link.dream_id, link.other_id)),
                 // The chat isn't shown these.
-                Ok(Body::Ritual(_) | Body::Synchronicity(_) | Body::Tie(_) | Body::Photo(_)) => {}
+                Ok(Body::Ritual(_) | Body::Synchronicity(_) | Body::Tie(_) | Body::Photo(_) | Body::Insight(_)) => {}
                 // Records are checked when they come, so there are none.
                 Err(_) => {}
             }

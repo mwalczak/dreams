@@ -56,7 +56,7 @@ class Api(private val url: String) {
     suspend fun signOut(token: String) { call("POST", "/v1/auth/sign-out", token) }
 
     suspend fun push(token: String, records: List<WireRecord>): Pushed = wire.decodeFromString(call("POST", "/v1/sync", token, wire.encodeToString(Records(records))))
-    suspend fun pull(token: String, since: Long): Pulled = wire.decodeFromString(call("GET", "/v1/sync?since=$since&format=2", token))
+    suspend fun pull(token: String, since: Long): Pulled = wire.decodeFromString(call("GET", "/v1/sync?since=$since&format=3", token))
 
     /** False when the server doesn't know the photo, or not any more. */
     suspend fun sendPhoto(token: String, id: String, jpeg: ByteArray): Boolean = exchange("PUT", "/v1/photos/$id", token, jpeg.toRequestBody("image/jpeg".toMediaType()), true) != null

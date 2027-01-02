@@ -25,6 +25,7 @@ data class Journal(
     val photos: List<Photo> = emptyList(),
     /** The ids of those whose content is on this phone. */
     val photosHere: Set<String> = emptySet(),
+    val insights: List<Insight> = emptyList(),
 ) {
     /** The newest first; those of one day in the order they were written, the last one first. */
     val chronicle: List<Dream> = dreams.sortedWith(compareByDescending<Dream> { it.day }.thenByDescending { it.stamp.createdAt })
@@ -63,7 +64,9 @@ data class Journal(
 
     fun ritual(id: String) = rituals.find { it.id == id }
     fun synchronicity(id: String) = synchronicities.find { it.id == id }
-    /** About a ritual or a synchronicity, the oldest first; the same below. */
+    /** Also one that only waits for the user's decision. */
+    fun insight(id: String) = insights.find { it.id == id } ?: proposals.insights.find { it.id == id }
+    /** About a ritual, a synchronicity or an insight, the oldest first; the same below. */
     fun notesAbout(id: String, kind: NoteKind) = notes.filter { it.aboutId == id && it.kind == kind }.sortedBy { it.stamp.createdAt }
     fun feelingsAbout(id: String) = feelings.filter { it.aboutId == id }.sortedBy { it.position }
     fun photosOf(id: String) = photos.filter { it.aboutId == id }.sortedBy { it.stamp.createdAt }
@@ -74,13 +77,14 @@ data class Journal(
     /** Those that the user connected with this dream, element or ritual. */
     fun ritualsWith(otherId: String) = abouts(otherId).let { ids -> rituals.filter { it.id in ids } }
     fun synchronicitiesWith(otherId: String) = abouts(otherId).let { ids -> synchronicities.filter { it.id in ids } }
+    fun insightsWith(dreamId: String) = abouts(dreamId).let { ids -> insights.filter { it.id in ids } }
     private fun abouts(otherId: String) = ties.filter { it.otherId == otherId }.mapTo(HashSet()) { it.aboutId }
 
     /** Where a symbol came up, in dreams, rituals and waking life, and how its meaning changed. The oldest first. */
     fun historyOf(elementId: String): List<Moment> = (
         dreamsWith(elementId).map { Moment.InDream(it) } + ritualsWith(elementId).map { Moment.InRitual(it) } +
             synchronicitiesWith(elementId).map { Moment.InSynchronicity(it) } + sightingsOf(elementId).map { Moment.Awake(it) } +
-            meaningsOf(elementId).reversed().mapIndexed { i, it -> Moment.Meant(it, first = i == 0) }
+            meaningsOf(elementId).sortedWith(compareBy({ it.day }, { it.stamp.createdAt })).mapIndexed { i, it -> Moment.Meant(it, first = i == 0) }
         ).sortedWith(compareBy({ it.day }, { it.writtenAt }))
 
     fun dreamsWith(elementId: String): List<Dream> {
@@ -149,10 +153,16 @@ data class Proposals(
     val occurrences: List<Occurrence> = emptyList(),
     val elements: List<Element> = emptyList(),
     val links: List<DreamLink> = emptyList(),
+    /** What the agent makes of one is among [notes], and waits for a decision of its own. */
+    val insights: List<Insight> = emptyList(),
 ) {
     val byDream: Map<String, Int> = (notes.mapNotNull { it.dreamId } + feelings.mapNotNull { it.dreamId } + occurrences.map { it.dreamId } + links.map { it.dreamId }).groupingBy { it }.eachCount()
 
     fun of(dreamId: String) = Proposals(notes.filter { it.dreamId == dreamId }, feelings.filter { it.dreamId == dreamId }, occurrences.filter { it.dreamId == dreamId }, elements, links.filter { it.dreamId == dreamId })
+
+    fun about(id: String) = Proposals(notes.filter { it.aboutId == id })
+    /** How many wait in the insights. */
+    val inInsights get() = insights.size + notes.count { note -> note.aboutId != null && insights.none { it.id == note.aboutId } }
 
     /** Summaries by their months, the newest first. */
     val summaries: Map<YearMonth, List<Note>> get() = notes.filter { it.kind == NoteKind.Summary }.groupBy { YearMonth.from(it.day) }.toSortedMap(reverseOrder())
